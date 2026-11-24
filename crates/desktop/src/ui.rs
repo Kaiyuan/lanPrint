@@ -695,10 +695,22 @@ fn wire_callbacks(window: &MainWindow, tray: &TrayIcon, app: &Arc<App>) {
         let app = app.clone();
         let weak = weak.clone();
         move |enabled| {
-            app.config.edit(|cfg| cfg.autostart = enabled);
-            autostart::apply_on_startup(enabled);
-            if let Some(window) = weak.upgrade() {
-                show_toast(&window, &translation(&app, "settings_saved"));
+            match autostart::set_enabled(enabled) {
+                Ok(()) => {
+                    app.config.edit(|cfg| cfg.autostart = enabled);
+                    if let Some(window) = weak.upgrade() {
+                        show_toast(&window, &translation(&app, "settings_saved"));
+                    }
+                }
+                Err(err) => {
+                    // Keep the switch and the saved setting consistent with the
+                    // system when the entry could not be created or removed.
+                    tracing::warn!("could not update autostart: {err}");
+                    if let Some(window) = weak.upgrade() {
+                        window.set_autostart(!enabled);
+                        show_toast(&window, &translation(&app, "error_generic"));
+                    }
+                }
             }
         }
     });

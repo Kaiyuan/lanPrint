@@ -32,14 +32,9 @@ Copy-Item (Join-Path $temp "lanPrint.exe") (Join-Path $target "lanPrint.exe") -F
 Copy-Item (Join-Path $temp "README.md") $target -ErrorAction SilentlyContinue
 
 $exe = Join-Path $target "lanPrint.exe"
-$startup = [Environment]::GetFolderPath("Startup")
-$shortcut = Join-Path $startup "lanPrint.lnk"
-$shell = New-Object -ComObject WScript.Shell
-$link = $shell.CreateShortcut($shortcut)
-$link.TargetPath = $exe
-$link.Arguments = "--tray"
-$link.WorkingDirectory = $target
-$link.Save()
+
+# Autostart is registered by the app itself on first launch (Settings -> Start
+# with the system), so it can be turned off again from the same setting.
 
 # Allow inbound lanPrint traffic through Windows Firewall.
 try {

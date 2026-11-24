@@ -23,6 +23,7 @@
 - 设置窗口内容左右留白对称。
 - macOS 菜单栏只显示图标，不再显示软件名称。
 - 新增自动更新：默认开启，发现新版本时在底部版本号旁显示黄色提示，点击即可下载安装。
+- 修复关闭“开机自动启动”后仍会自动启动的问题：关闭时会同时移除注册表启动项和旧版安装脚本留下的启动文件夹快捷方式，静默更新也不会再重新开启。
 - 文档站点支持亮色主题并跟随系统外观。
 
 ### English
@@ -46,6 +47,7 @@
 - Symmetric padding in the settings content area.
 - The macOS menu bar item shows only the icon, without the app name.
 - Automatic updates are enabled by default; a yellow marker next to the version opens a download-and-install prompt.
+- Fixed autostart still running after it was turned off: disabling now removes both the Run registry value and the Startup-folder shortcut left by older installers, and silent updates no longer re-enable it.
 - The documentation site now has a light theme that follows the system appearance.
 
 ## 2.0.1

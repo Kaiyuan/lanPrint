@@ -41,7 +41,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "autostart"; Description: "Start lanPrint with Windows"; GroupDescription: "Startup:"
 
 [Files]
 Source: "{#MySource}"; DestDir: "{app}"; Flags: ignoreversion
@@ -54,8 +53,9 @@ Name: "{group}\lanPrint"; Filename: "{app}\lanPrint.exe"
 Name: "{group}\Uninstall lanPrint"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\lanPrint"; Filename: "{app}\lanPrint.exe"; Tasks: desktopicon
 
-[Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "lanPrint"; ValueData: """{app}\lanPrint.exe"" --tray"; Flags: uninsdeletevalue; Tasks: autostart
+; Autostart is managed by the app itself (Settings -> Start with the system), so
+; the installer neither creates nor re-creates the login entry. A silent update
+; therefore cannot turn autostart back on after the user disabled it.
 
 [Run]
 ; Allow inbound connections from clients and mDNS discovery. The rule is
@@ -67,3 +67,8 @@ Filename: "{app}\lanPrint.exe"; Description: "{cm:LaunchProgram,lanPrint}"; Flag
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""lanPrint"""; Flags: runhidden; RunOnceId: "RemoveFirewallRule"
 Filename: "{cmd}"; Parameters: "/C taskkill /IM lanPrint.exe /F >NUL 2>&1"; Flags: runhidden; RunOnceId: "StopLanPrint"
+; The login entry is created by the app, so remove it explicitly.
+Filename: "{sys}\reg.exe"; Parameters: "delete ""HKCU\Software\Microsoft\Windows\CurrentVersion\Run"" /v lanPrint /f"; Flags: runhidden; RunOnceId: "RemoveAutostart"
+
+[UninstallDelete]
+Type: files; Name: "{userappdata}\Microsoft\Windows\Start Menu\Programs\Startup\lanPrint.lnk"

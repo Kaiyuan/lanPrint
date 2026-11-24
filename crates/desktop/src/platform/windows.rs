@@ -952,6 +952,8 @@ pub fn remove_remote_printer(local_name: &str) -> Result<()> {
 
 pub fn launch_update(path: &Path) -> Result<()> {
     std::process::Command::new(path)
+        // Autostart is owned by the app's setting; the installer no longer
+        // creates a login entry, so a silent update cannot turn it back on.
         .args(["/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"])
         .spawn()
         .map_err(|e| AppError::Platform(format!("cannot start update: {e}")))?;

@@ -164,9 +164,10 @@ fn main() {
     }
     let _instance = instance.ok();
 
-    if config.read().autostart {
-        autostart::apply_on_startup(true);
-    }
+    // Keep the login entry in sync with the saved setting in both directions.
+    // Re-applying the disabled state also removes stale entries left behind by
+    // an older installer or by a silent update that re-ran its autostart task.
+    autostart::apply_on_startup(config.read().autostart);
 
     let (event_tx, event_rx) = mpsc::channel();
     let api_port = config.read().api_port;
