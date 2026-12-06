@@ -197,12 +197,7 @@ fn apply_inner(local_name: &str, caps: &QueueCaps, default_paper: &str) -> Resul
             original_caps.as_deref(),
         );
     };
-    match write_and_reload(
-        &gpd_path,
-        &patched_gpd,
-        &caps_path,
-        patched_caps.as_deref(),
-    ) {
+    match write_and_reload(&gpd_path, &patched_gpd, &caps_path, patched_caps.as_deref()) {
         Ok(()) => match verify(local_name, expected) {
             Ok(()) => {
                 trace("verify ok");
@@ -238,8 +233,9 @@ fn write_and_reload(
     stop_spooler()?;
     trace("spooler stopped");
     let written = (|| -> Result<()> {
-        std::fs::write(gpd_path, gpd)
-            .map_err(|err| AppError::Platform(format!("cannot patch {}: {err}", gpd_path.display())))?;
+        std::fs::write(gpd_path, gpd).map_err(|err| {
+            AppError::Platform(format!("cannot patch {}: {err}", gpd_path.display()))
+        })?;
         if let Some(text) = caps {
             std::fs::write(caps_path, text).map_err(|err| {
                 AppError::Platform(format!("cannot patch {}: {err}", caps_path.display()))
@@ -323,7 +319,10 @@ fn run_net(args: &[&str], tolerate_already: bool) -> Result<()> {
     if message.is_empty() {
         message = String::from_utf8_lossy(&output.stdout).trim().to_string();
     }
-    Err(AppError::Platform(format!("net {} failed: {message}", args.join(" "))))
+    Err(AppError::Platform(format!(
+        "net {} failed: {message}",
+        args.join(" ")
+    )))
 }
 
 /// Number of paper options as seen by classic applications.
@@ -684,18 +683,16 @@ fn patch_caps(
     let mut out = replace_xml_feature(text, "PageMediaSize", &media_block)?;
 
     if caps.duplex {
-        let mut options = String::from(
-            concat!(
-                "<psf:Option name=\"psk:OneSided\" constrained=\"psk:None\">",
-                "<psf:Property name=\"psk:DisplayName\">",
-                "<psf:Value xsi:type=\"xsd:string\">One-Sided</psf:Value>",
-                "</psf:Property></psf:Option>",
-                "<psf:Option name=\"psk:TwoSidedLongEdge\" constrained=\"psk:None\">",
-                "<psf:Property name=\"psk:DisplayName\">",
-                "<psf:Value xsi:type=\"xsd:string\">Long Edge</psf:Value>",
-                "</psf:Property></psf:Option>"
-            ),
-        );
+        let mut options = String::from(concat!(
+            "<psf:Option name=\"psk:OneSided\" constrained=\"psk:None\">",
+            "<psf:Property name=\"psk:DisplayName\">",
+            "<psf:Value xsi:type=\"xsd:string\">One-Sided</psf:Value>",
+            "</psf:Property></psf:Option>",
+            "<psf:Option name=\"psk:TwoSidedLongEdge\" constrained=\"psk:None\">",
+            "<psf:Property name=\"psk:DisplayName\">",
+            "<psf:Value xsi:type=\"xsd:string\">Long Edge</psf:Value>",
+            "</psf:Property></psf:Option>"
+        ));
         if caps.duplex_short_edge {
             options.push_str(concat!(
                 "<psf:Option name=\"psk:TwoSidedShortEdge\" constrained=\"psk:None\">",

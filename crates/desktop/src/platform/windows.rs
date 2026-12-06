@@ -561,25 +561,21 @@ fn run_job(job: &PrinterJob) -> Result<String> {
     };
     if method == "IPP" {
         if let Some(capabilities) = job.capabilities.as_ref() {
-            match super::windows_caps::apply(
-                &job.local_name,
-                capabilities,
-                &job.preferences.paper,
-            ) {
+            match super::windows_caps::apply(&job.local_name, capabilities, &job.preferences.paper)
+            {
                 Ok(()) => {
                     // The queue now knows the host's media sizes, so the
                     // preferred paper, colour mode and duplex mode can be
                     // stored as queue defaults.
-                    if let Err(err) = apply_printer_preferences(&job.local_name, &job.preferences)
-                    {
-                        debug!("could not apply queue defaults for {}: {err}", job.local_name);
+                    if let Err(err) = apply_printer_preferences(&job.local_name, &job.preferences) {
+                        debug!(
+                            "could not apply queue defaults for {}: {err}",
+                            job.local_name
+                        );
                     }
                 }
                 Err(err) => {
-                    debug!(
-                        "capability injection for {} skipped: {err}",
-                        job.local_name
-                    );
+                    debug!("capability injection for {} skipped: {err}", job.local_name);
                 }
             }
         }
@@ -873,12 +869,7 @@ pub fn queue_needs_upgrade(local_name: &str, capabilities: &PrinterCapabilities)
 /// capabilities with a single elevation prompt. A failed upgrade leaves the
 /// previous queue in place.
 pub fn upgrade_ipp_queues(
-    printers: &[(
-        String,
-        u32,
-        PrinterPreferences,
-        PrinterCapabilities,
-    )],
+    printers: &[(String, u32, PrinterPreferences, PrinterCapabilities)],
 ) -> Result<()> {
     if printers.is_empty() || !crate::ipp::available() {
         return Ok(());

@@ -652,12 +652,7 @@ fn media_to_friendly(media: &str, caps: &PrinterCapabilities) -> String {
         return paper.clone();
     }
     if let Some(size) = crate::media::MEDIA.iter().find(|size| {
-        let prefix = size
-            .pwg
-            .split('_')
-            .take(2)
-            .collect::<Vec<_>>()
-            .join("_");
+        let prefix = size.pwg.split('_').take(2).collect::<Vec<_>>().join("_");
         media.to_ascii_lowercase().starts_with(&prefix)
     }) {
         return size.name.to_string();

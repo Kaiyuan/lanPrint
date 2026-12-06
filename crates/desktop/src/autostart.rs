@@ -55,9 +55,11 @@ const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 fn set_enabled_windows(enabled: bool, exe: &Path) -> Result<()> {
     if enabled {
         let value = format!("\"{}\" --tray", exe.display());
-        let status = reg(&["add", RUN_KEY, "/v", APP_ID, "/t", "REG_SZ", "/d", &value, "/f"])
-            .status()
-            .map_err(|e| AppError::Platform(format!("reg add: {e}")))?;
+        let status = reg(&[
+            "add", RUN_KEY, "/v", APP_ID, "/t", "REG_SZ", "/d", &value, "/f",
+        ])
+        .status()
+        .map_err(|e| AppError::Platform(format!("reg add: {e}")))?;
         if !status.success() {
             return Err(AppError::Platform("could not enable autostart".into()));
         }
@@ -237,6 +239,9 @@ mod tests {
             Some("\"C:\\Program Files\\lanPrint\\lanPrint.exe\" --tray")
         );
         assert!(parse_run_value("").is_none());
-        assert!(parse_run_value("ERROR: The system was unable to find the specified registry key or value.").is_none());
+        assert!(parse_run_value(
+            "ERROR: The system was unable to find the specified registry key or value."
+        )
+        .is_none());
     }
 }

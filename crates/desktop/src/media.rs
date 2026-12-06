@@ -1,4 +1,4 @@
-﻿//! Paper and media metadata shared by the IPP endpoint and the Windows queue
+//! Paper and media metadata shared by the IPP endpoint and the Windows queue
 //! capability injection. Keeping one table means the sizes offered by the
 //! virtual queue always match the sizes lanPrint advertises over IPP.
 
@@ -268,4 +268,3 @@ mod tests {
         assert_eq!(dimensions("Letter"), Some((21590, 27940)));
     }
 }
-
