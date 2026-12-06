@@ -8,7 +8,7 @@ Every installation can act as a **host** and as a **client**:
 
 - Host: pick local printers, set a host access code and optional per-printer codes.
 - Client: connect by device name or IP, enter the code, list shared printers and add them with one click.
-- Cloud: deploy the small bridge server, enable cloud sharing on the host, then connect from any network with an 8-character share code.
+- Cloud: deploy the small bridge server, enable cloud sharing on the host, then connect from any network with an 8-character share code. The relay link is end-to-end encrypted.
 
 Supported systems: **Windows 7+, macOS 10.15+, Ubuntu / Debian / UOS / Deepin**. The UI is available in **Simplified Chinese, Traditional Chinese, English, French, German, Italian, Spanish, Japanese and Korean**.
 
@@ -35,6 +35,7 @@ Supported systems: **Windows 7+, macOS 10.15+, Ubuntu / Debian / UOS / Deepin**.
 - **macOS-style interface** — unified toolbar, sidebar, cards and forms. Follows the system light/dark appearance automatically, or can be pinned to light/dark.
 - **Custom accent colors** — blue, purple, pink, red, orange, green and graphite, applied instantly and remembered.
 - **Cloud bridge** — independent Rust relay server with Docker, one-line install and HTTPS reverse-proxy support. No inbound port on the host.
+- **End-to-end encrypted cloud** — the bridge forwards opaque frames only. Both peers derive a session key from the host access code and seal every request and response with ChaCha20-Poly1305, so the server cannot read print data, scans or access codes. Cloud hosts refuse unencrypted requests.
 - **Nine UI languages**, switchable without a restart.
 - **Low resource usage** — Slint software renderer, no WebView/Electron.
 
@@ -127,7 +128,10 @@ The installer adds the binary, desktop entry, icon and CUPS backend symlink. On 
 1. Deploy the bridge server.
 2. Host: **Settings → Cloud sharing**, enable, enter the bridge URL and server code. Save to receive an 8-character share code.
 3. Client: **Connect device → Manual**, enable cloud connection, enter the bridge URL, share code and host code.
-4. Add printers exactly as on a LAN. The host still verifies every printer code. Traffic is relayed by default; in a trusted LAN you can set `LANPRINT_ALLOW_DIRECT=1` to try the address hint returned by the bridge before falling back to the relay.
+4. Add printers exactly as on a LAN. Cloud traffic is end-to-end encrypted: the host verifies every printer code and the bridge only forwards encrypted frames, so it cannot read print data or access codes.
+5. Cloud hosts reject unencrypted connections. When upgrading from an older build, re-enter the host access code once under **Settings → General** to create the encryption key; cloud devices added before the upgrade must be added again.
+
+> The bridge still sees connection metadata (device identity, share code, timestamps), so always run it behind HTTPS. Print data and access codes never leave the two devices in plain text.
 
 ## Build from source
 
@@ -250,9 +254,10 @@ On Windows, download `lanprint-bridge_*_Windows_x86_64.zip` and run it via a sch
 - Host codes are Argon2id hashes. Changing the host code rotates the signing key and invalidates old tokens.
 - Clients exchange codes for short-lived signed tokens (host 7 days, printer 30 days); plaintext passwords are not persisted.
 - Printer-specific codes can add a second factor per queue.
-- The bridge stores only device identity, share code, timestamps and host tokens. Print jobs are relayed, not written to disk.
-- Always use HTTPS/WSS in production. The bridge speaks plain HTTP and is designed to sit behind Caddy, Nginx or Traefik.
-- The LAN host API uses HTTP with signed tokens. Only share on trusted local networks, or use the cloud bridge's HTTPS channel across the internet.
+- The bridge stores only device identity, share code, timestamps and host tokens. Print jobs are relayed as end-to-end encrypted frames, not written to disk, and unreadable to the bridge.
+- Cloud links use a session key derived from the host access code (Argon2id + ChaCha20-Poly1305) and are encrypted end-to-end. Hosts accept sealed requests only, so older clients cannot downgrade to plaintext.
+- Always use HTTPS/WSS in production. The bridge speaks plain HTTP and is designed to sit behind Caddy, Nginx or Traefik. End-to-end encryption protects the payload; TLS protects the connection metadata.
+- The LAN host API uses HTTP with signed tokens. Only share on trusted local networks, or use the cloud bridge with end-to-end encryption across the internet.
 
 ## Tests
 

@@ -31,6 +31,11 @@ pub struct AppConfig {
     pub api_port: u16,
     /// Argon2 hash of the host (connection) access code.
     pub host_password_hash: String,
+    /// Public salt used to derive the end-to-end relay key (base64).
+    pub host_e2e_salt: String,
+    /// Relay key derived from the host access code (base64, 32 bytes). Empty
+    /// until the access code has been entered on this build.
+    pub host_e2e_key: String,
     /// Base64 secret used to sign short lived session tokens.
     pub host_secret: String,
     /// Rotated whenever the host access code changes so old tokens die.
@@ -61,6 +66,8 @@ impl Default for AppConfig {
             auto_update: true,
             api_port: crate::DEFAULT_API_PORT,
             host_password_hash: String::new(),
+            host_e2e_salt: String::new(),
+            host_e2e_key: String::new(),
             host_secret: secret,
             token_epoch: 1,
             shared_printers: Vec::new(),
@@ -83,12 +90,33 @@ impl AppConfig {
         !self.host_password_hash.is_empty()
     }
 
+    /// Whether this host can accept end-to-end encrypted cloud relay traffic.
+    pub fn has_e2e(&self) -> bool {
+        self.e2e_key().is_some()
+    }
+
+    /// Decode the stored relay key. Returns `None` when it is missing or the
+    /// configured value is stale (for example after an older build upgraded).
+    pub fn e2e_key(&self) -> Option<Vec<u8>> {
+        b64::decode(&self.host_e2e_key)
+            .ok()
+            .filter(|key| key.len() == crate::crypto::KEY_LEN)
+    }
+
     pub fn set_host_password(&mut self, password: &str) -> Result<(), crate::auth::AuthError> {
         if password.trim().len() < 4 {
             return Err(crate::auth::AuthError::PasswordRequired);
         }
         let hash = PasswordHash::create(password)?;
         self.host_password_hash = hash.into_string();
+        if self.host_e2e_salt.is_empty() || b64::decode(&self.host_e2e_salt).is_err() {
+            self.host_e2e_salt = b64::encode(crate::crypto::random_salt());
+        }
+        let salt = b64::decode(&self.host_e2e_salt)
+            .map_err(|e| crate::auth::AuthError::Internal(format!("e2e salt: {e}")))?;
+        let key = crate::crypto::derive_key(password, &salt)
+            .map_err(|e| crate::auth::AuthError::Internal(e.to_string()))?;
+        self.host_e2e_key = b64::encode(key);
         // Invalidate every previously issued token.
         self.token_epoch = self.token_epoch.wrapping_add(1);
         let mut secret = [0u8; 32];
@@ -366,6 +394,18 @@ impl AppConfig {
             rand::thread_rng().fill_bytes(&mut secret);
             self.host_secret =
                 base64::Engine::encode(&base64::engine::general_purpose::STANDARD_NO_PAD, secret);
+        }
+        if self.host_e2e_salt.is_empty() || b64::decode(&self.host_e2e_salt).is_err() {
+            self.host_e2e_salt = b64::encode(crate::crypto::random_salt());
+            // The old key no longer matches the new salt.
+            self.host_e2e_key.clear();
+        }
+        if self.host_password_hash.is_empty()
+            || b64::decode(&self.host_e2e_key)
+                .map(|key| key.len() != crate::crypto::KEY_LEN)
+                .unwrap_or(true)
+        {
+            self.host_e2e_key.clear();
         }
         if self.schema < 2 {
             self.schema = 2;

@@ -10,7 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use lanprint_core::{CloudConfig, CloudRegisterRequest, CloudRegisterResponse, RelayFrame};
+use lanprint_core::{
+    crypto, CloudConfig, CloudRegisterRequest, CloudRegisterResponse, ErrorResponse, RelayFrame,
+    SealedRequest, SealedResponse, E2E_HEADER, E2E_META_HEADER, E2E_METHOD, E2E_VERSION,
+};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message;
@@ -21,6 +24,8 @@ use crate::client::{base64_decode, base64_encode, url_encode};
 use crate::error::{AppError, Result};
 
 const CHUNK: usize = 256 * 1024;
+/// How long a relay request id is remembered to reject replays.
+const REPLAY_WINDOW_SECS: i64 = 1800;
 
 pub async fn run_cloud_host(app: Arc<App>) {
     let mut backoff = 3u64;
@@ -31,7 +36,18 @@ pub async fn run_cloud_host(app: Arc<App>) {
             app.config.edit(|c| c.cloud.connected = false);
             return;
         }
-        match connect_once(&app, &cfg).await {
+        let Some(e2e_key) = app.config.read().e2e_key() else {
+            warn!("cloud sharing needs an end-to-end encryption key");
+            app.set_cloud_status("error:e2e_key_missing");
+            app.config.edit(|c| {
+                c.cloud.connected = false;
+                c.cloud.last_error =
+                    "re-enter the host access code to enable end-to-end encryption".into();
+            });
+            app.emit(crate::app::AppEvent::Refresh);
+            return;
+        };
+        match connect_once(&app, &cfg, &e2e_key).await {
             Ok(()) => {
                 backoff = 3;
                 app.set_cloud_status("cloud_disconnected");
@@ -55,7 +71,7 @@ fn token_valid(cfg: &CloudConfig) -> bool {
     !cfg.host_token.is_empty() && cfg.host_token_exp > chrono::Utc::now().timestamp() + 300
 }
 
-async fn connect_once(app: &Arc<App>, cfg: &CloudConfig) -> Result<()> {
+async fn connect_once(app: &Arc<App>, cfg: &CloudConfig, e2e_key: &[u8]) -> Result<()> {
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .build()
@@ -165,6 +181,7 @@ async fn connect_once(app: &Arc<App>, cfg: &CloudConfig) -> Result<()> {
         .build()
         .map_err(AppError::from)?;
     let mut pending: HashMap<u64, PendingRequest> = HashMap::new();
+    let mut seen_requests: HashMap<u64, i64> = HashMap::new();
     let mut heartbeat = tokio::time::interval(Duration::from_secs(25));
     let api_port = app.config.read().api_port;
 
@@ -184,26 +201,81 @@ async fn connect_once(app: &Arc<App>, cfg: &CloudConfig) -> Result<()> {
                 };
                 match frame {
                     RelayFrame::Request { id, method, path, headers, content_length } => {
-                        pending.insert(id, PendingRequest {
-                            method,
-                            path,
-                            headers,
-                            body: Vec::with_capacity(content_length.min(1024 * 1024) as usize),
-                            expected: content_length,
-                        });
+                        if method == E2E_METHOD {
+                            let Some(meta) = open_request_meta(e2e_key, id, &headers) else {
+                                send_error(app, id, 401, "e2e_invalid_key").await;
+                                continue;
+                            };
+                            if meta.version != E2E_VERSION || !accept_request(&mut seen_requests, id) {
+                                send_error(app, id, 400, "e2e_replayed_request").await;
+                                continue;
+                            }
+                            pending.insert(id, PendingRequest {
+                                method: meta.method,
+                                path: meta.path,
+                                headers: meta.headers,
+                                body: Vec::with_capacity(meta.content_length.min(1024 * 1024) as usize),
+                                expected: meta.content_length,
+                                e2e: true,
+                                next_chunk: 0,
+                            });
+                        } else if is_public_path(&method, &path) {
+                            pending.insert(id, PendingRequest {
+                                method,
+                                path,
+                                headers,
+                                body: Vec::with_capacity(content_length.min(1024 * 1024) as usize),
+                                expected: content_length,
+                                e2e: false,
+                                next_chunk: 0,
+                            });
+                        } else {
+                            // Strict mode: never relay plaintext jobs, scans or
+                            // access codes when the host supports encryption.
+                            send_error(app, id, 401, "e2e_required").await;
+                        }
                     }
                     RelayFrame::RequestChunk { id, data, last } => {
+                        let mut failed = false;
+                        let mut finished = false;
                         if let Some(req) = pending.get_mut(&id) {
-                            match base64_decode(&data) {
-                                Ok(chunk) => req.body.extend_from_slice(&chunk),
-                                Err(err) => warn!("cloud chunk decode failed: {err}"),
+                            let seq = req.next_chunk;
+                            req.next_chunk = req.next_chunk.wrapping_add(1);
+                            let decoded = match base64_decode(&data) {
+                                Ok(sealed) if req.e2e => {
+                                    crypto::open(e2e_key, &crypto::request_chunk_aad(id, seq, last), &sealed)
+                                        .map_err(|e| AppError::Cloud(format!("decrypt chunk: {e}")))
+                                }
+                                Ok(chunk) => Ok(chunk),
+                                Err(err) => Err(err),
+                            };
+                            match decoded {
+                                Ok(chunk) => {
+                                    req.body.extend_from_slice(&chunk);
+                                    finished = last;
+                                }
+                                Err(err) => {
+                                    warn!("cloud chunk decode failed: {err}");
+                                    failed = true;
+                                }
                             }
-                            if last {
-                                let req = pending.remove(&id).unwrap();
+                        }
+                        if failed {
+                            pending.remove(&id);
+                            send_error(app, id, 401, "e2e_invalid_key").await;
+                            continue;
+                        }
+                        if finished {
+                            if let Some(req) = pending.remove(&id) {
+                                if req.e2e && req.body.len() as u64 != req.expected {
+                                    send_error(app, id, 400, "e2e_truncated_request").await;
+                                    continue;
+                                }
                                 let app = app.clone();
                                 let client = local_http.clone();
+                                let key = e2e_key.to_vec();
                                 tokio::spawn(async move {
-                                    if let Err(err) = serve_relay_request(app, client, id, api_port, req).await {
+                                    if let Err(err) = serve_relay_request(app, client, id, api_port, req, key).await {
                                         warn!("relay request failed: {err}");
                                     }
                                 });
@@ -229,12 +301,44 @@ async fn connect_once(app: &Arc<App>, cfg: &CloudConfig) -> Result<()> {
     Ok(())
 }
 
+fn is_public_path(method: &str, path: &str) -> bool {
+    method.eq_ignore_ascii_case("GET") && matches!(path, "/api/v1/info" | "/api/v1/health")
+}
+
+fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.as_str())
+}
+
+fn open_request_meta(key: &[u8], id: u64, headers: &[(String, String)]) -> Option<SealedRequest> {
+    let blob = header_value(headers, E2E_META_HEADER)?;
+    let sealed = base64_decode(blob).ok()?;
+    let plain = crypto::open(key, &crypto::request_meta_aad(id), &sealed).ok()?;
+    serde_json::from_slice(&plain).ok()
+}
+
+fn accept_request(seen: &mut HashMap<u64, i64>, id: u64) -> bool {
+    let now = chrono::Utc::now().timestamp();
+    if seen.len() > 4096 {
+        seen.retain(|_, at| now - *at < REPLAY_WINDOW_SECS);
+    }
+    if seen.contains_key(&id) {
+        return false;
+    }
+    seen.insert(id, now);
+    true
+}
+
 struct PendingRequest {
     method: String,
     path: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
     expected: u64,
+    e2e: bool,
+    next_chunk: u32,
 }
 
 async fn serve_relay_request(
@@ -243,6 +347,7 @@ async fn serve_relay_request(
     id: u64,
     api_port: u16,
     req: PendingRequest,
+    e2e_key: Vec<u8>,
 ) -> Result<()> {
     if req.expected > 0 && req.body.len() as u64 != req.expected {
         debug!(
@@ -251,6 +356,11 @@ async fn serve_relay_request(
             req.expected
         );
     }
+    let key = if req.e2e {
+        Some(e2e_key.as_slice())
+    } else {
+        None
+    };
     let url = format!(
         "http://127.0.0.1:{api_port}{}",
         ensure_leading_slash(&req.path)
@@ -272,7 +382,14 @@ async fn serve_relay_request(
     let resp = match builder.send().await {
         Ok(resp) => resp,
         Err(err) => {
-            send_error(&app, id, 502, &format!("local service unreachable: {err}")).await;
+            send_transport_error(
+                &app,
+                id,
+                502,
+                &format!("local service unreachable: {err}"),
+                key,
+            )
+            .await;
             return Ok(());
         }
     };
@@ -295,11 +412,12 @@ async fn serve_relay_request(
     let body = match resp.bytes().await {
         Ok(body) => body.to_vec(),
         Err(err) => {
-            send_error(&app, id, 502, &format!("local response failed: {err}")).await;
+            send_transport_error(&app, id, 502, &format!("local response failed: {err}"), key)
+                .await;
             return Ok(());
         }
     };
-    send_response(&app, id, status, headers, body).await;
+    send_response(&app, id, status, headers, body, key).await;
     Ok(())
 }
 
@@ -311,17 +429,93 @@ fn ensure_leading_slash(path: &str) -> String {
     }
 }
 
+async fn send_transport_error(
+    app: &Arc<App>,
+    id: u64,
+    status: u16,
+    message: &str,
+    key: Option<&[u8]>,
+) {
+    if let Some(key) = key {
+        let body = serde_json::to_vec(&ErrorResponse::new("bridge", message)).unwrap_or_default();
+        let headers = vec![("content-type".to_string(), "application/json".to_string())];
+        send_response(app, id, status, headers, body, Some(key)).await;
+    } else {
+        send_error(app, id, status, message).await;
+    }
+}
+
 async fn send_response(
     app: &Arc<App>,
     id: u64,
     status: u16,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
+    key: Option<&[u8]>,
 ) {
     let Some(tx) = app.relay_sender().await else {
         debug!("relay sender is gone; dropping response {id}");
         return;
     };
+    if let Some(key) = key {
+        let meta = SealedResponse {
+            version: E2E_VERSION,
+            status,
+            headers,
+            content_length: body.len() as u64,
+        };
+        let Ok(plain) = serde_json::to_vec(&meta) else {
+            return;
+        };
+        let Ok(sealed) = crypto::seal(key, &crypto::response_meta_aad(id), &plain) else {
+            warn!("could not encrypt relay response metadata for {id}");
+            return;
+        };
+        let head = RelayFrame::Response {
+            id,
+            status: 0,
+            headers: vec![
+                (E2E_HEADER.to_string(), "1".to_string()),
+                (E2E_META_HEADER.to_string(), base64_encode(&sealed)),
+            ],
+            content_length: 0,
+        };
+        if tx.send(head).is_err() {
+            return;
+        }
+        if body.is_empty() {
+            if let Ok(sealed) = crypto::seal(key, &crypto::response_chunk_aad(id, 0, true), b"") {
+                let _ = tx.send(RelayFrame::ResponseChunk {
+                    id,
+                    data: base64_encode(&sealed),
+                    last: true,
+                });
+            }
+            return;
+        }
+        for (seq, chunk) in body.chunks(CHUNK).enumerate() {
+            let last = (seq + 1) * CHUNK >= body.len();
+            let Ok(sealed) = crypto::seal(
+                key,
+                &crypto::response_chunk_aad(id, seq as u32, last),
+                chunk,
+            ) else {
+                warn!("could not encrypt relay response chunk for {id}");
+                return;
+            };
+            if tx
+                .send(RelayFrame::ResponseChunk {
+                    id,
+                    data: base64_encode(&sealed),
+                    last,
+                })
+                .is_err()
+            {
+                return;
+            }
+        }
+        return;
+    }
     let head = RelayFrame::Response {
         id,
         status,

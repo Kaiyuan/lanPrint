@@ -142,12 +142,7 @@ impl App {
                 }
                 continue;
             }
-            pending.push((
-                printer.local_name,
-                id,
-                printer.preferences,
-                capabilities,
-            ));
+            pending.push((printer.local_name, id, printer.preferences, capabilities));
         }
         if pending.is_empty() {
             return;
@@ -313,10 +308,16 @@ impl App {
         self.refresh_mdns().await;
         self.refresh_statuses().await;
         let devices = self.config.read().remote_devices.clone();
+        let stale_cloud = devices
+            .iter()
+            .any(|device| device.cloud && device.e2e_key.is_empty());
         for device in devices {
             let _ = self.refresh_device(&device.id).await;
         }
         self.start_cloud_host().await;
+        if stale_cloud {
+            self.emit(AppEvent::Toast("e2e_key_invalid".into()));
+        }
 
         let ipp = self.clone();
         tokio::spawn(async move {
@@ -427,6 +428,8 @@ impl App {
             supports_scan: printers.iter().any(|p| p.supports_scan),
             cloud_enabled: cfg.cloud.enabled,
             cloud_share_code: cfg.cloud.share_code.clone(),
+            e2e: cfg.has_e2e(),
+            e2e_salt: cfg.host_e2e_salt.clone(),
         }
     }
 
@@ -494,6 +497,7 @@ impl App {
         }
         self.config.edit(|cfg| cfg.set_host_password(&password))?;
         self.refresh_mdns().await;
+        self.start_cloud_host().await;
         self.emit(AppEvent::Toast("password_saved".into()));
         self.emit(AppEvent::Refresh);
         Ok(())
@@ -632,10 +636,12 @@ impl App {
         password: String,
         cloud: Option<(String, String)>,
     ) -> Result<RemoteDevice> {
-        let (link, address, port, cloud_flag, share_code) = if let Some((server, code)) = cloud {
+        let (mut link, address, port, cloud_flag, share_code) = if let Some((server, code)) = cloud
+        {
             let link = HostLink::Cloud {
                 server: server.clone(),
                 share_code: code.clone(),
+                key: Vec::new(),
             };
             (link, server, 0, true, code)
         } else {
@@ -652,12 +658,25 @@ impl App {
         };
 
         let info = link.info(&self.http).await?;
+        let mut e2e_key = String::new();
+        if cloud_flag {
+            if !info.e2e || info.e2e_salt.is_empty() {
+                return Err(AppError::Cloud("e2e_required".into()));
+            }
+            let salt = lanprint_core::config::b64::decode(&info.e2e_salt)
+                .map_err(|e| AppError::Cloud(format!("invalid host encryption salt: {e}")))?;
+            let key = lanprint_core::crypto::derive_key(&password, &salt)
+                .map_err(|e| AppError::Cloud(format!("derive encryption key: {e}")))?;
+            e2e_key = lanprint_core::config::b64::encode(key);
+            link.set_key(key.to_vec());
+        }
         let (client_id, client_name) = self.identity();
         let auth = link
             .auth(&self.http, &password, &client_id, &client_name)
             .await
             .map_err(|err| {
-                if err.to_string().contains("401") {
+                let text = err.to_string();
+                if text.contains("401") || text.contains("e2e_key_invalid") {
                     AppError::Auth("wrong_password".into())
                 } else {
                     err
@@ -678,6 +697,7 @@ impl App {
             share_code,
             host_token: auth.token,
             host_token_exp: auth.expires_at,
+            e2e_key,
             password,
             online: true,
             last_seen: chrono::Utc::now().timestamp(),
@@ -887,6 +907,7 @@ impl App {
                 &device.share_code,
                 &printer_name,
                 &printer_token.token,
+                &device.e2e_key,
             )
         } else {
             client::device_uri(
@@ -1201,6 +1222,7 @@ impl App {
         password: &str,
         cloud: Option<(String, String)>,
     ) -> Result<(InfoResponse, lanprint_core::AuthResponse)> {
+        let cloud_mode = cloud.is_some();
         let link = if let Some((server, code)) = cloud {
             HostLink::cloud(&server, &code)
         } else {
@@ -1210,10 +1232,31 @@ impl App {
             HostLink::lan(&host, port, false)
         };
         let info = link.info(&self.http).await?;
+        let mut key = Vec::new();
+        if cloud_mode {
+            if !info.e2e || info.e2e_salt.is_empty() {
+                return Err(AppError::Cloud("e2e_required".into()));
+            }
+            let salt = lanprint_core::config::b64::decode(&info.e2e_salt)
+                .map_err(|e| AppError::Cloud(format!("invalid host encryption salt: {e}")))?;
+            key = lanprint_core::crypto::derive_key(password, &salt)
+                .map_err(|e| AppError::Cloud(format!("derive encryption key: {e}")))?
+                .to_vec();
+        }
+        let mut link = link;
+        link.set_key(key);
         let (client_id, client_name) = self.identity();
         let auth = link
             .auth(&self.http, password, &client_id, &client_name)
-            .await?;
+            .await
+            .map_err(|err| {
+                let text = err.to_string();
+                if text.contains("401") || text.contains("e2e_key_invalid") {
+                    AppError::Auth("wrong_password".into())
+                } else {
+                    err
+                }
+            })?;
         Ok((info, auth))
     }
 
@@ -1313,7 +1356,8 @@ pub struct RuntimeSnapshot {
 
 pub fn device_link(device: &RemoteDevice) -> HostLink {
     if device.cloud && !device.share_code.is_empty() {
-        HostLink::cloud(&device.address, &device.share_code)
+        let key = lanprint_core::config::b64::decode(&device.e2e_key).unwrap_or_default();
+        HostLink::cloud_with_key(&device.address, &device.share_code, key)
     } else {
         HostLink::lan(&device.address, device.port, false)
     }

@@ -1333,6 +1333,7 @@ fn refresh_ui(window: &MainWindow, app: &Arc<App>) {
             match snap.cloud_status.as_str() {
                 "cloud_connected" => translation_lang(lang, "cloud_connected"),
                 "cloud_disconnected" => translation_lang(lang, "cloud_disconnected"),
+                "error:e2e_key_missing" => translation_lang(lang, "e2e_setup_required"),
                 s if s.starts_with("error:") => translation_lang(lang, "cloud_offline"),
                 _ => String::new(),
             }
@@ -1401,7 +1402,11 @@ fn preferences_text(
 fn error_text(window: &MainWindow, err: &AppError) -> String {
     let text = err.to_string();
     let l = window.global::<L>();
-    if text.contains("wrong_password")
+    if text.contains("e2e_key_invalid") || text.contains("e2e_key_missing") {
+        l.get_e2e_key_invalid().to_string()
+    } else if text.contains("e2e_required") {
+        l.get_e2e_required().to_string()
+    } else if text.contains("wrong_password")
         || text.contains("invalid access code")
         || text.contains("401")
     {
@@ -1439,6 +1444,7 @@ fn show_event_toast(window: &MainWindow, event: &str) {
         "printer_added" => l.get_printer_added().to_string(),
         "printer_removed" => l.get_printer_removed().to_string(),
         "device_removed" => l.get_device_removed().to_string(),
+        "e2e_key_invalid" => l.get_e2e_key_invalid().to_string(),
         other => other.to_string(),
     };
     show_toast(window, &text);
@@ -1618,6 +1624,8 @@ fn apply_language(window: &MainWindow, language: Language) {
         set_cloud_disconnected = "cloud_disconnected",
         set_cloud_save = "cloud_save",
         set_cloud_hint = "cloud_hint",
+        set_e2e_required = "e2e_required",
+        set_e2e_key_invalid = "e2e_key_invalid",
         set_about = "about",
         set_activity = "activity",
         set_activity_desc = "activity_desc",

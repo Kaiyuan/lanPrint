@@ -197,6 +197,11 @@ pub struct RemoteDevice {
     /// Cached host session token. Short lived; renewed with the password.
     pub host_token: String,
     pub host_token_exp: i64,
+    /// Base64 relay key derived from the host access code. Only set for cloud
+    /// devices; it lets the client decrypt relayed traffic after a restart
+    /// without keeping the access code itself.
+    #[serde(default)]
+    pub e2e_key: String,
     /// Optional password cached in memory only by the UI; never persisted.
     #[serde(skip)]
     pub password: String,
@@ -216,6 +221,7 @@ impl Default for RemoteDevice {
             share_code: String::new(),
             host_token: String::new(),
             host_token_exp: 0,
+            e2e_key: String::new(),
             password: String::new(),
             online: false,
             last_seen: 0,

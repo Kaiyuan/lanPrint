@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.0.3 — 2026-12-06
+
+### 中文
+
+**云端端到端加密**
+- 云端桥接链路改为端到端加密：两台 lanPrint 使用由主机授权码派生的密钥，以 ChaCha20-Poly1305 加密全部请求、响应和分片数据。桥接服务器只能转发不透明数据帧，无法读取打印内容、扫描图像、打印机授权码或会话令牌。
+- 主机只接受加密的云端请求，仅 `/api/v1/info` 与 `/api/v1/health` 保持明文以便客户端发现主机。旧版客户端无法降级为明文连接。
+- 增加重放保护：主机在限定时间窗口内拒绝重复的请求编号；分片顺序、长度与结束标记都被认证，篡改会导致解密失败。
+- 移除 `LANPRINT_ALLOW_DIRECT=1` 明文直连路径；云端连接始终通过桥接服务器并端到端加密。
+- 升级说明：主机需要在 **设置 → 常规** 中重新输入一次当前授权码以生成密钥；升级前添加的云端设备需要重新添加。局域网直连行为不变。
+
+### English
+
+**End-to-end encrypted cloud relay**
+- Cloud relay traffic is now end-to-end encrypted: both lanPrint instances derive a key from the host access code and seal every request, response and chunk with ChaCha20-Poly1305. The bridge only forwards opaque frames and cannot read print data, scans, printer access codes or session tokens.
+- Hosts accept sealed cloud requests only; `/api/v1/info` and `/api/v1/health` stay plaintext so clients can discover the host. Older clients cannot downgrade to plaintext.
+- Added replay protection: the host rejects repeated request ids within a bounded window, and chunk order, length and final markers are authenticated, so tampering fails decryption.
+- Removed the `LANPRINT_ALLOW_DIRECT=1` plaintext direct-connect path. Cloud connections always use the bridge with end-to-end encryption.
+- Upgrading: re-enter the current host access code once under **Settings → General** to create the key; cloud devices added before the upgrade must be added again. LAN connections are unchanged.
+
 ## 2.0.2 — 2026-11-20
 
 ### 中文

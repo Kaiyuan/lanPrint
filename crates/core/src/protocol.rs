@@ -7,6 +7,16 @@ use crate::model::{
 
 pub const API_PREFIX: &str = "/api/v1";
 
+/// Marker method used for end-to-end sealed relay requests. The bridge treats
+/// it like any other request and forwards it untouched.
+pub const E2E_METHOD: &str = "LANPRINT-E2E";
+/// Header that marks a sealed relay response.
+pub const E2E_HEADER: &str = "x-lanprint-e2e";
+/// Header carrying the sealed response metadata.
+pub const E2E_META_HEADER: &str = "x-lanprint-e2e-meta";
+/// Current envelope version.
+pub const E2E_VERSION: u8 = 1;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InfoResponse {
     pub device_id: String,
@@ -19,6 +29,12 @@ pub struct InfoResponse {
     pub supports_scan: bool,
     pub cloud_enabled: bool,
     pub cloud_share_code: String,
+    /// Whether the host can end-to-end encrypt cloud relay traffic.
+    #[serde(default)]
+    pub e2e: bool,
+    /// Public KDF salt used by cloud clients to derive the relay key.
+    #[serde(default)]
+    pub e2e_salt: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -158,6 +174,27 @@ pub struct CloudConnectResponse {
 pub struct CloudError {
     pub error: String,
     pub message: String,
+}
+
+/// Sealed metadata for a relay request. The body itself travels in separate
+/// sealed chunks so that large print jobs stay memory friendly.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SealedRequest {
+    pub version: u8,
+    pub timestamp: i64,
+    pub method: String,
+    pub path: String,
+    pub headers: Vec<(String, String)>,
+    pub content_length: u64,
+}
+
+/// Sealed metadata for a relay response.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SealedResponse {
+    pub version: u8,
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub content_length: u64,
 }
 
 /// Frames multiplexed over the bridge WebSocket. Request/response bodies are

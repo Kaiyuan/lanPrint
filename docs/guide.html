@@ -140,12 +140,12 @@ curl -fsSL https://raw.githubusercontent.com/Kaiyuan/lanPrint/main/scripts/insta
       <div class="note" data-i18n="prefs_note">These settings apply to jobs from this client. Use the application’s own print dialog for page ranges; layout and paper handling here match the host printer.</div>
 
       <h2 id="cloud" data-i18n="cloud_title">Cloud sharing</h2>
-      <p data-i18n="cloud_intro">Cloud sharing lets a client reach a host that is behind NAT or on a different network. All traffic goes through your own bridge server.</p>
+      <p data-i18n="cloud_intro">Cloud sharing lets a client reach a host that is behind NAT or on a different network. All traffic goes through your own bridge server and is encrypted end-to-end with a key derived from the host access code.</p>
       <div class="steps">
         <div class="step"><h3 data-i18n="cloud_step1">Deploy a bridge</h3><p data-i18n-html="cloud_step1_desc">Follow the <a href="bridge.html">server guide</a>. You need the bridge URL and the server access code.</p></div>
         <div class="step"><h3 data-i18n="cloud_step2">Enable it on the host</h3><p data-i18n="cloud_step2_desc">Settings → Cloud sharing: enable, enter the bridge URL and server code, then save. lanPrint registers and receives an 8-character share code.</p></div>
         <div class="step"><h3 data-i18n="cloud_step3">Connect on the client</h3><p data-i18n="cloud_step3_desc">Connect device → Enter manually → enable “Connect through a cloud bridge”, enter the bridge URL and share code, plus the host access code.</p></div>
-        <div class="step"><h3 data-i18n="cloud_step4">Print</h3><p data-i18n="cloud_step4_desc">Add printers exactly as on the LAN. The host still verifies every printer access code; the bridge only relays traffic.</p></div>
+        <div class="step"><h3 data-i18n="cloud_step4">Print</h3><p data-i18n="cloud_step4_desc">Add printers exactly as on the LAN. Cloud traffic is end-to-end encrypted: the host verifies every printer access code and the bridge only routes opaque frames.</p></div>
       </div>
       <figure class="shot">
         <a href="images/guide/settings-cloud.png" target="_blank" rel="noopener">
@@ -153,7 +153,8 @@ curl -fsSL https://raw.githubusercontent.com/Kaiyuan/lanPrint/main/scripts/insta
         </a>
         <figcaption data-i18n="shot_cloud">Settings → Cloud sharing: enter the bridge URL and server access code, then save.</figcaption>
       </figure>
-      <div class="note" data-i18n="cloud_note">The bridge sees connection metadata, so run it behind HTTPS. For maximum privacy, host it yourself.</div>
+      <div class="note" data-i18n="cloud_note">The bridge sees connection metadata, so run it behind HTTPS. Print data, scans and access codes are encrypted end-to-end and never readable by the bridge. For maximum privacy, host it yourself.</div>
+      <div class="note" data-i18n="cloud_e2e">Cloud connections are end-to-end encrypted. If you enabled cloud sharing before upgrading, open Settings → General and enter the host access code once to create the key. Clients added before the upgrade must be added again.</div>
 
       <h2 id="faq" data-i18n="faq_title">Troubleshooting</h2>
       <details class="card" style="margin:12px 0;">

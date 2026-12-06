@@ -219,7 +219,9 @@ export global L {
     in-out property <string> cloud-connected: "Cloud connected";
     in-out property <string> cloud-disconnected: "Cloud disconnected";
     in-out property <string> cloud-save: "Save and connect";
-    in-out property <string> cloud-hint: "The bridge only relays traffic; printer access codes are still verified by this host.";
+    in-out property <string> cloud-hint: "The bridge only relays end-to-end encrypted traffic. It cannot read print data, scans or access codes; this host still verifies every code. After upgrading, re-enter the host access code under General to create the encryption key.";
+    in-out property <string> e2e-required: "This host has not enabled end-to-end encryption yet. Update lanPrint on the host, or open Settings → General there and enter the host access code once, then try again.";
+    in-out property <string> e2e-key-invalid: "The host access code no longer matches this encrypted connection. Add the device again with the new code.";
     in-out property <string> about: "About";
     in-out property <string> activity: "Activity";
     in-out property <string> activity-desc: "Connections to this host and the jobs other devices printed. LAN and cloud connections are marked separately.";

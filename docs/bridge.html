@@ -43,7 +43,7 @@
 
     <article class="doc">
       <h2 id="arch" data-i18n="arch_title">How the bridge works</h2>
-      <p data-i18n="arch_desc">The host registers with the bridge using the server access code and receives a short share code. The host keeps an outbound WebSocket, so it works behind NAT without opening a port. A client that knows the share code asks the bridge for a session, then multiplexes HTTP-like requests over its own WebSocket. The host verifies all printer access codes locally.</p>
+      <p data-i18n="arch_desc">The host registers with the bridge using the server access code and receives a short share code. The host keeps an outbound WebSocket, so it works behind NAT without opening a port. A client that knows the share code asks the bridge for a session, then multiplexes HTTP-like requests over its own WebSocket. The host verifies all printer access codes locally, and every relayed request and response is sealed end-to-end with a key derived from the host access code, so the bridge only forwards opaque frames.</p>
       <div class="grid cols-3" style="margin:18px 0;">
         <div class="card"><h3>1 · Host</h3><p data-i18n="arch_host">Registers, gets a share code and maintains a relay WebSocket.</p></div>
         <div class="card"><h3>2 · Bridge</h3><p data-i18n="arch_bridge">Matches share codes, authenticates server/host/client tokens and forwards frames.</p></div>
@@ -154,9 +154,9 @@ lanprint-bridge --addr 0.0.0.0:52334 --auth-code '...' --data /data/hosts.json</
       <h2 id="security" data-i18n="security_title">Security notes</h2>
       <ul>
         <li data-i18n="sec1">Use a long random server access code; it is a bearer secret for host registration.</li>
-        <li data-i18n="sec2">Always use HTTPS/WSS in production. Without TLS, metadata and print data cross the network in clear text.</li>
-        <li data-i18n="sec3">Printer access codes are verified by the host, not by the bridge. Argon2id hashes never leave the host.</li>
-        <li data-i18n="sec4">The bridge stores only device identity, share code and timestamps. Print jobs are relayed and not written to disk.</li>
+        <li data-i18n="sec2">Always use HTTPS/WSS in production. Print data is end-to-end encrypted, but without TLS the connection metadata crosses the network in clear text.</li>
+        <li data-i18n="sec3">Printer access codes are verified by the host, not by the bridge. Argon2id hashes never leave the host, and the relay key derived from the host code exists only on the two peers.</li>
+        <li data-i18n="sec4">The bridge stores only device identity, share code and timestamps. Print jobs are relayed as end-to-end encrypted frames and are not written to disk; their contents are unreadable to the bridge.</li>
         <li data-i18n="sec5">Rotate the server code by restarting the bridge with a new value; hosts must re-register.</li>
       </ul>
 
@@ -172,7 +172,7 @@ lanprint-bridge --addr 0.0.0.0:52334 --auth-code '...' --data /data/hosts.json</
         <tr><td>GET</td><td><code>/ws/client</code></td><td data-i18n="api_wsclient">Client relay WebSocket.</td></tr>
         <tr><td>GET</td><td><code>/api/v1/stats</code></td><td data-i18n="api_stats">Host counts (bearer server code).</td></tr>
       </table>
-      <div class="note" data-i18n="api_note">Large print jobs are chunked into 256 KiB frames and base64 encoded inside the relay WebSocket. The bridge enforces a bounded in-memory queue and drops stale sessions.</div>
+      <div class="note" data-i18n="api_note">Large print jobs are chunked into 256 KiB frames, sealed with ChaCha20-Poly1305 and then base64 encoded inside the relay WebSocket. The bridge enforces a bounded in-memory queue and drops stale sessions.</div>
 
       <h2 data-i18n="trouble_title">Troubleshooting</h2>
       <ul>

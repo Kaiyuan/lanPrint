@@ -2,9 +2,10 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use lanprint_core::{
-    AuthRequest, AuthResponse, CloudConnectRequest, CloudConnectResponse, ErrorResponse,
+    crypto, AuthRequest, AuthResponse, CloudConnectRequest, CloudConnectResponse, ErrorResponse,
     InfoResponse, PrintResult, PrinterPreferences, PrinterTokenRequest, PrinterTokenResponse,
-    PrintersResponse, RelayFrame, ScanRequest, SharedPrinter,
+    PrintersResponse, RelayFrame, ScanRequest, SealedRequest, SealedResponse, SharedPrinter,
+    E2E_HEADER, E2E_META_HEADER, E2E_METHOD, E2E_VERSION,
 };
 use serde::de::DeserializeOwned;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -39,9 +40,14 @@ fn with_identity<'a>(headers: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> 
 pub enum HostLink {
     /// Direct LAN/HTTP connection.
     Lan { base: String },
-    /// Cloud bridge connection. A WebSocket is opened for each request; the
-    /// bridge multiplexes frames and the host verifies every access code.
-    Cloud { server: String, share_code: String },
+    /// Cloud bridge connection. A WebSocket is opened for each request; every
+    /// payload is sealed end-to-end with a key derived from the host access
+    /// code, so the bridge only sees opaque frames.
+    Cloud {
+        server: String,
+        share_code: String,
+        key: Vec<u8>,
+    },
 }
 
 impl HostLink {
@@ -62,9 +68,21 @@ impl HostLink {
     }
 
     pub fn cloud(server: &str, share_code: &str) -> Self {
+        Self::cloud_with_key(server, share_code, Vec::new())
+    }
+
+    pub fn cloud_with_key(server: &str, share_code: &str, key: Vec<u8>) -> Self {
         Self::Cloud {
             server: server.trim_end_matches('/').to_string(),
             share_code: share_code.to_string(),
+            key,
+        }
+    }
+
+    /// Install the relay key once the host's salt has been learned.
+    pub fn set_key(&mut self, key: Vec<u8>) {
+        if let Self::Cloud { key: current, .. } = self {
+            *current = key;
         }
     }
 
@@ -231,9 +249,11 @@ impl HostLink {
                 }
                 Ok(bytes)
             }
-            Self::Cloud { server, share_code } => {
-                cloud_request(server, share_code, method, path, &headers, body).await
-            }
+            Self::Cloud {
+                server,
+                share_code,
+                key,
+            } => cloud_request(server, share_code, key, method, path, &headers, body).await,
         }
     }
 }
@@ -261,14 +281,36 @@ pub fn url_encode(value: &str) -> String {
     urlencoding::encode(value).into_owned()
 }
 
+fn is_public_path(method: &str, path: &str) -> bool {
+    method.eq_ignore_ascii_case("GET") && matches!(path, "/api/v1/info" | "/api/v1/health")
+}
+
+fn sealed_marker(headers: &[(String, String)]) -> bool {
+    headers
+        .iter()
+        .any(|(name, value)| name.eq_ignore_ascii_case(E2E_HEADER) && value == "1")
+}
+
+fn sealed_meta(headers: &[(String, String)]) -> Option<&str> {
+    headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case(E2E_META_HEADER))
+        .map(|(_, value)| value.as_str())
+}
+
 async fn cloud_request(
     server: &str,
     share_code: &str,
+    key: &[u8],
     method: &str,
     path: &str,
     headers: &[(&str, &str)],
     body: Vec<u8>,
 ) -> Result<Vec<u8>> {
+    let public = is_public_path(method, path);
+    if key.is_empty() && !public {
+        return Err(AppError::Auth("e2e_key_missing".into()));
+    }
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .build()
@@ -293,44 +335,6 @@ async fn cloud_request(
         .await
         .map_err(|e| AppError::Cloud(format!("invalid bridge response: {e}")))?;
 
-    // Opportunistic direct connection: works when the host is reachable
-    // (same LAN or a public address). If it fails we transparently fall back
-    // to the bridge relay.
-    if std::env::var("LANPRINT_ALLOW_DIRECT").ok().as_deref() == Some("1")
-        && !connect.address_hint.is_empty()
-        && connect.port_hint > 0
-        && !connect.address_hint.starts_with("127.")
-        && connect.address_hint != "::1"
-        && body.len() <= 1024 * 1024
-    {
-        let hint = if connect.address_hint.contains(':') {
-            format!("[{}]", connect.address_hint)
-        } else {
-            connect.address_hint.clone()
-        };
-        let direct_url = format!("http://{hint}:{}{}", connect.port_hint, path);
-        let direct = reqwest::Client::builder()
-            .connect_timeout(Duration::from_millis(1500))
-            .timeout(Duration::from_secs(6))
-            .build()
-            .map_err(AppError::from)?;
-        let method = reqwest::Method::from_bytes(method.as_bytes())
-            .map_err(|e| AppError::Network(e.to_string()))?;
-        let mut request = direct.request(method, direct_url).body(body.clone());
-        for (k, v) in headers {
-            request = request.header(*k, *v);
-        }
-        if let Ok(resp) = request.send().await {
-            if resp.status().is_success() {
-                let bytes = resp.bytes().await.unwrap_or_default().to_vec();
-                if !bytes.is_empty() {
-                    return Ok(bytes);
-                }
-            }
-        }
-    }
-
-    // Direct connection is attempted by the caller; here we always relay.
     let ws_base = server
         .replace("https://", "wss://")
         .replace("http://", "ws://");
@@ -365,47 +369,88 @@ async fn cloud_request(
         .await
         .map_err(|e| AppError::Cloud(e.to_string()))?;
 
+    let request_sealed = !key.is_empty() && !public;
     let id = rand::random::<u64>();
-    let header = RelayFrame::Request {
-        id,
-        method: method.to_string(),
-        path: path.to_string(),
-        headers: headers
-            .iter()
-            .map(|(k, v)| (k.to_string(), v.to_string()))
-            .collect(),
-        content_length: body.len() as u64,
+    let header = if request_sealed {
+        let meta = SealedRequest {
+            version: E2E_VERSION,
+            timestamp: chrono::Utc::now().timestamp(),
+            method: method.to_string(),
+            path: path.to_string(),
+            headers: headers
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            content_length: body.len() as u64,
+        };
+        let sealed = crypto::seal(
+            key,
+            &crypto::request_meta_aad(id),
+            &serde_json::to_vec(&meta)?,
+        )
+        .map_err(|e| AppError::Cloud(format!("encrypt request: {e}")))?;
+        RelayFrame::Request {
+            id,
+            method: E2E_METHOD.to_string(),
+            path: "/".to_string(),
+            headers: vec![(E2E_META_HEADER.to_string(), base64_encode(&sealed))],
+            content_length: 0,
+        }
+    } else {
+        RelayFrame::Request {
+            id,
+            method: method.to_string(),
+            path: path.to_string(),
+            headers: headers
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect(),
+            content_length: body.len() as u64,
+        }
     };
     socket
         .send(Message::Text(serde_json::to_string(&header)?.into()))
         .await
         .map_err(|e| AppError::Cloud(e.to_string()))?;
-    for (index, chunk) in body.chunks(CHUNK).enumerate() {
-        let last = (index + 1) * CHUNK >= body.len();
-        let frame = RelayFrame::RequestChunk {
-            id,
-            data: base64_encode(chunk),
-            last,
-        };
-        socket
-            .send(Message::Text(serde_json::to_string(&frame)?.into()))
-            .await
-            .map_err(|e| AppError::Cloud(e.to_string()))?;
-    }
+    let seal_chunk = |seq: u32, chunk: &[u8], last: bool| -> Result<String> {
+        if request_sealed {
+            let sealed = crypto::seal(key, &crypto::request_chunk_aad(id, seq, last), chunk)
+                .map_err(|e| AppError::Cloud(format!("encrypt request: {e}")))?;
+            Ok(base64_encode(&sealed))
+        } else {
+            Ok(base64_encode(chunk))
+        }
+    };
     if body.is_empty() {
         let frame = RelayFrame::RequestChunk {
             id,
-            data: String::new(),
+            data: seal_chunk(0, b"", true)?,
             last: true,
         };
         socket
             .send(Message::Text(serde_json::to_string(&frame)?.into()))
             .await
             .map_err(|e| AppError::Cloud(e.to_string()))?;
+    } else {
+        for (seq, chunk) in body.chunks(CHUNK).enumerate() {
+            let last = (seq + 1) * CHUNK >= body.len();
+            let frame = RelayFrame::RequestChunk {
+                id,
+                data: seal_chunk(seq as u32, chunk, last)?,
+                last,
+            };
+            socket
+                .send(Message::Text(serde_json::to_string(&frame)?.into()))
+                .await
+                .map_err(|e| AppError::Cloud(e.to_string()))?;
+        }
     }
 
     let mut response_status = 0u16;
     let mut response_body = Vec::new();
+    let mut response_sealed = false;
+    let mut response_expected = 0u64;
+    let mut response_seq = 0u32;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -431,16 +476,50 @@ async fn cloud_request(
         };
         match frame {
             RelayFrame::Response {
-                id: rid, status, ..
+                id: rid,
+                status,
+                headers: rheaders,
+                ..
             } if rid == id => {
-                response_status = status;
+                if sealed_marker(&rheaders) {
+                    let Some(blob) = sealed_meta(&rheaders) else {
+                        return Err(AppError::Cloud("encrypted response has no metadata".into()));
+                    };
+                    let sealed = base64_decode(blob)?;
+                    let opened = crypto::open(key, &crypto::response_meta_aad(id), &sealed)
+                        .map_err(|e| AppError::Cloud(format!("decrypt response: {e}")))?;
+                    let meta: SealedResponse = serde_json::from_slice(&opened)
+                        .map_err(|e| AppError::Cloud(format!("invalid response metadata: {e}")))?;
+                    response_status = meta.status;
+                    response_expected = meta.content_length;
+                    response_sealed = true;
+                } else if request_sealed {
+                    return Err(AppError::Cloud(
+                        "bridge response was not end-to-end encrypted".into(),
+                    ));
+                } else {
+                    response_status = status;
+                }
             }
             RelayFrame::ResponseChunk {
                 id: rid,
                 data,
                 last,
             } if rid == id => {
-                response_body.extend(base64_decode(&data)?);
+                let bytes = if response_sealed {
+                    let sealed = base64_decode(&data)?;
+                    let opened = crypto::open(
+                        key,
+                        &crypto::response_chunk_aad(id, response_seq, last),
+                        &sealed,
+                    )
+                    .map_err(|e| AppError::Cloud(format!("decrypt response chunk: {e}")))?;
+                    response_seq = response_seq.wrapping_add(1);
+                    opened
+                } else {
+                    base64_decode(&data)?
+                };
+                response_body.extend(bytes);
                 if last {
                     break;
                 }
@@ -450,6 +529,12 @@ async fn cloud_request(
                 status,
                 message,
             } if rid == id => {
+                if message == "e2e_invalid_key" {
+                    return Err(AppError::Auth("e2e_key_invalid".into()));
+                }
+                if message == "e2e_required" {
+                    return Err(AppError::Cloud("e2e_required".into()));
+                }
                 return Err(AppError::Cloud(format!("{status}: {message}")));
             }
             RelayFrame::Ping { ts } => {
@@ -462,6 +547,16 @@ async fn cloud_request(
         }
     }
     let _ = socket.close(None).await;
+    if request_sealed && !response_sealed {
+        return Err(AppError::Cloud(
+            "host responded without end-to-end encryption".into(),
+        ));
+    }
+    if response_sealed && response_body.len() as u64 != response_expected {
+        return Err(AppError::Cloud(
+            "encrypted response was truncated or altered".into(),
+        ));
+    }
     if !(200..300).contains(&response_status) {
         return Err(AppError::Network(format!(
             "bridge upstream returned {response_status}: {}",
@@ -491,32 +586,41 @@ pub fn device_uri(host: &str, port: u16, printer: &str, token: &str) -> String {
     )
 }
 
-pub fn cloud_device_uri(server: &str, share_code: &str, printer: &str, token: &str) -> String {
+pub fn cloud_device_uri(
+    server: &str,
+    share_code: &str,
+    printer: &str,
+    token: &str,
+    key: &str,
+) -> String {
     format!(
-        "lanprint-cloud://bridge?server={}&code={}&printer={}&token={}",
+        "lanprint-cloud://bridge?server={}&code={}&printer={}&token={}&key={}",
         url_encode(server),
         url_encode(share_code),
         url_encode(printer),
-        url_encode(token)
+        url_encode(token),
+        url_encode(key)
     )
 }
 
-pub fn parse_cloud_device_uri(uri: &str) -> Option<(String, String, String, String)> {
+pub fn parse_cloud_device_uri(uri: &str) -> Option<(String, String, String, String, String)> {
     let query = uri.strip_prefix("lanprint-cloud://bridge?")?;
     let mut server = None;
     let mut code = None;
     let mut printer = None;
     let mut token = None;
-    for (key, value) in url::form_urlencoded::parse(query.as_bytes()) {
-        match key.as_ref() {
+    let mut key = None;
+    for (item, value) in url::form_urlencoded::parse(query.as_bytes()) {
+        match item.as_ref() {
             "server" => server = Some(value.into_owned()),
             "code" => code = Some(value.into_owned()),
             "printer" => printer = Some(value.into_owned()),
             "token" => token = Some(value.into_owned()),
+            "key" => key = Some(value.into_owned()),
             _ => {}
         }
     }
-    Some((server?, code?, printer?, token?))
+    Some((server?, code?, printer?, token?, key.unwrap_or_default()))
 }
 
 pub fn parse_device_uri(uri: &str) -> Option<(String, u16, String, String)> {
@@ -559,11 +663,13 @@ mod tests {
             "ABCD2345",
             "HP LaserJet",
             "token+/=",
+            "a2V5+/=",
         );
-        let (server, code, printer, token) = parse_cloud_device_uri(&uri).unwrap();
+        let (server, code, printer, token, key) = parse_cloud_device_uri(&uri).unwrap();
         assert_eq!(server, "https://bridge.example.com:8443");
         assert_eq!(code, "ABCD2345");
         assert_eq!(printer, "HP LaserJet");
         assert_eq!(token, "token+/=");
+        assert_eq!(key, "a2V5+/=");
     }
 }

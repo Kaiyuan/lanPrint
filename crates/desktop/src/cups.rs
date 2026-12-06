@@ -49,8 +49,13 @@ pub fn run() -> ! {
     let args: Vec<String> = std::env::args().collect();
     let uri = std::env::var("DEVICE_URI").unwrap_or_default();
     let (link, printer, token) =
-        if let Some((server, code, printer, token)) = client::parse_cloud_device_uri(&uri) {
-            (HostLink::cloud(&server, &code), printer, token)
+        if let Some((server, code, printer, token, key)) = client::parse_cloud_device_uri(&uri) {
+            let key = lanprint_core::config::b64::decode(&key).unwrap_or_default();
+            (
+                HostLink::cloud_with_key(&server, &code, key),
+                printer,
+                token,
+            )
         } else if let Some((host, port, printer, token)) = client::parse_device_uri(&uri) {
             (HostLink::lan(&host, port, false), printer, token)
         } else {
