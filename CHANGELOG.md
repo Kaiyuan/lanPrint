@@ -14,6 +14,8 @@
 **仓库拆分**
 - 云端桥接服务端拆分为独立仓库 [Kaiyuan/lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge)，Dockerfile、Docker Compose/Caddy 示例、服务端一键安装脚本和 Docker 发布流程一并迁移。
 - 桌面客户端与 GitHub Pages 文档站保留在 [Kaiyuan/lanPrint](https://github.com/Kaiyuan/lanPrint)；桌面端只需构建 `lanprint-desktop`。
+- 云端镜像改为在 lanprint-bridge 仓库推送 `v*` 标签时发布（版本号与 `latest`）；桌面端仓库不发布镜像。
+- GitHub Actions 全部升级到 Node.js 24 运行时版本。
 
 ### English
 
@@ -27,6 +29,8 @@
 **Repository split**
 - The cloud bridge server is now the separate [Kaiyuan/lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) repository. The Dockerfile, Docker Compose/Caddy examples, one-line server installer and Docker publishing workflow moved there.
 - The desktop client and the GitHub Pages site stay in [Kaiyuan/lanPrint](https://github.com/Kaiyuan/lanPrint); the desktop repository now only builds `lanprint-desktop`.
+- The bridge image is published from the lanprint-bridge repository when a `v*` tag is pushed (version tag and `latest`); the desktop repository does not publish images.
+- GitHub Actions were upgraded to Node.js 24 action runtimes.
 
 ## 2.0.2 — 2026-11-20
 

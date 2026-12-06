@@ -238,7 +238,7 @@ docker compose up -d
 
 For production use `lanprint-bridge/deploy/docker-compose.caddy.yml` or Nginx/Traefik with HTTPS and WebSocket upgrades.
 
-> The bridge server has its own version (the `Cargo.toml` of the lanprint-bridge repository), reported by `--version`, `/health` and the cloud handshake. Docker images are tagged with that version and `latest`. Pushing to that repository's `main` builds and publishes the image automatically when the version is new; the build is skipped when the version already exists. Bump the version to ship a new image.
+> The bridge server has its own version (the `Cargo.toml` of the lanprint-bridge repository), reported by `--version`, `/health` and the cloud handshake. Pushing a `v*` tag to that repository builds and pushes the multi-arch Docker image tagged with the version and `latest`; pushing `main` only runs CI and never pushes an image.
 
 ### Linux / macOS one-line install
 
@@ -302,8 +302,9 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`:
 - creates Windows zip + Inno Setup installer, macOS `.app`, Linux tar.gz;
 - publishes a GitHub release with every artifact that built successfully, even when another platform failed.
 
-The bridge server, its Docker image and its binaries are built and released by the
-[lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) repository's own CI and
-release workflows. Configure `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` there.
+The [lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) repository builds
+its binaries and Docker image when a `v*` tag is pushed (the image is tagged with
+the version and `latest`); pushing `main` only runs CI. Configure
+`DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` there.
 
 GitHub Pages is deployed from `docs/` by `.github/workflows/pages.yml` and stays in this repository.

@@ -239,7 +239,7 @@ docker compose up -d
 
 生产环境请使用 `lanprint-bridge/deploy/docker-compose.caddy.yml` 或 Nginx/Traefik 提供 HTTPS，并转发 WebSocket 升级。
 
-> 桥接服务端使用独立版本号（lanprint-bridge 仓库的 `Cargo.toml`），`--version`、`/health` 以及云端握手都会返回该版本。Docker 镜像以服务端版本号和 `latest` 打 tag，推送该仓库的 `main` 时若版本尚未发布会自动构建并推送；版本已存在则跳过构建。需要发布新镜像时提升该版本号即可。
+> 桥接服务端使用独立版本号（lanprint-bridge 仓库的 `Cargo.toml`），`--version`、`/health` 以及云端握手都会返回该版本。推送该仓库的 `v*` 标签时会构建并推送多架构 Docker 镜像，同时打上该版本号与 `latest`；推送 `main` 只运行 CI，不会推送镜像。
 
 ### Linux / macOS 一键安装
 
@@ -303,6 +303,6 @@ Slint 采用 GPL-3.0 / Royalty-free 2.0 多许可协议。本项目以 Slint Roy
 - 生成 Windows zip 与 Inno Setup 安装包、macOS `.app`、Linux tar.gz；
 - 创建 GitHub Release，并附上所有编译成功的产物（某个平台失败时其余产物仍会发布）。
 
-桥接服务端的构建、Docker 镜像发布和服务端二进制产物由 [lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) 仓库自己的 CI/Release 流程负责，需要在该仓库配置 `DOCKERHUB_USERNAME` 与 `DOCKERHUB_TOKEN`。
+桥接服务端的二进制产物与 Docker 镜像由 [lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) 仓库在推送 `v*` 标签时发布（镜像同时打上版本号与 `latest`）；推送 `main` 只运行 CI。需要在该仓库配置 `DOCKERHUB_USERNAME` 与 `DOCKERHUB_TOKEN`。
 
 GitHub Pages 由 `.github/workflows/pages.yml` 在 `docs/` 变更时自动部署，文档站仍由本仓库维护。

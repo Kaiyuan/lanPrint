@@ -21,7 +21,7 @@
 
 ## 桥接服务端版本
 
-桥接服务端独立发版：在 lanprint-bridge 仓库修改 `Cargo.toml` 的 `version`，推送 `main` 或打 `v*` 标签后由该仓库的 CI 构建二进制与 Docker 镜像（版本已存在于 Docker Hub 时跳过镜像构建）。
+桥接服务端独立发版：在 lanprint-bridge 仓库修改 `Cargo.toml` 的 `version`，推送 `v*` 标签后由该仓库的 Release 流程构建二进制并推送 Docker 镜像（版本号与 `latest`）；推送 `main` 只运行 CI。
 
 ## 发版步骤
 

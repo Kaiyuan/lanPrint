@@ -44,7 +44,7 @@ jobs:
             name: Linux_aarch64
             kind: linux
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -134,7 +134,7 @@ jobs:
           cp README.md README_EN.md LICENSE "$dir/"
           tar -C package -czf "lanPrint_${ver}_${{ matrix.name }}.tar.gz" "lanPrint_${ver}_${{ matrix.name }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-${{ matrix.name }}
           path: |
@@ -148,7 +148,7 @@ jobs:
     runs-on: windows-latest
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@nightly
         with:
           components: rust-src
@@ -163,7 +163,7 @@ jobs:
           Copy-Item "target/x86_64-win7-windows-msvc/release/lanPrint.exe" "$dir/"
           Copy-Item README.md,README_EN.md,LICENSE "$dir/"
           Compress-Archive -Path "$dir/*" -DestinationPath "lanPrint_${ver}_Windows7_x86_64.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: desktop-Windows7_x86_64
@@ -176,8 +176,8 @@ jobs:
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           path: artifacts
@@ -197,7 +197,7 @@ jobs:
           cd artifacts
           find . -type f -print0 | sort -z | xargs -0 sha256sum > ../checksums.txt
           cat ../checksums.txt
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         if: steps.check.outputs.found == 'true'
         with:
           files: |
