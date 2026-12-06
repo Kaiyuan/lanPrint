@@ -54,19 +54,22 @@
 ## 🧱 项目结构
 
 ```text
-Cargo.toml                 Rust workspace
-crates/
-  core/                    共享模型、配置、Argon2 授权、令牌、mDNS、协议
-  desktop/                 Slint 桌面程序（主机 + 客户端 + CUPS backend）
-    ui/app.slint           主界面与托盘
-    locales/               9 种语言翻译（位于仓库根目录 locales/）
-  bridge/                  云端桥接服务端
-locales/                   界面翻译 JSON（9 种语言）
-docs/                      GitHub Pages 多语言文档
-deploy/                    Docker Compose / Caddy 示例
-packaging/                 Linux 桌面项、systemd、安装脚本
-scripts/                   一键安装脚本（客户端 / 服务端）
-.github/workflows/         Release（多平台 + Docker）与 Pages
+lanprint/                  桌面客户端仓库（本仓库）
+  Cargo.toml               Rust workspace（core + desktop）
+  crates/
+    core/                  共享模型、配置、Argon2 授权、令牌、mDNS、协议
+    desktop/               Slint 桌面程序（主机 + 客户端 + CUPS backend）
+  locales/                 界面翻译 JSON（9 种语言）
+  docs/                    GitHub Pages 多语言文档
+  packaging/               Linux 桌面项、systemd、Windows 安装器
+  scripts/                 客户端构建与一键安装脚本
+
+lanprint-bridge/           云端桥接服务端仓库（独立）
+  Cargo.toml
+  src/                     中继服务、WebSocket hub、共享码持久化
+  deploy/                  Docker Compose / Caddy 示例
+  scripts/install-bridge.sh 服务端一键安装脚本
+  Dockerfile               Docker 镜像
 ```
 
 ## 📥 安装
@@ -168,13 +171,11 @@ powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1
 # 桌面端
 cargo build --release -p lanprint-desktop
 
-# 桥接服务端
-cargo build --release -p lanprint-bridge
-
 # 运行
 cargo run -p lanprint-desktop
-cargo run -p lanprint-bridge -- --help
 ```
+
+桥接服务端已拆分到独立仓库 [Kaiyuan/lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge)，在其根目录执行 `cargo build --release` 即可构建。
 
 无界面辅助命令（同样适用于安装脚本/服务）：
 
@@ -211,6 +212,8 @@ Windows 7 下会回退到 inbox `Generic / Text Only` 驱动；若客户端已�
 
 ## ☁️ 部署桥接服务端
 
+桥接服务端是独立仓库 [Kaiyuan/lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge)，Docker 配置、Compose 示例和服务端一键安装脚本都在该仓库中。
+
 ### Docker
 
 桥接服务默认监听 **52334** 端口。
@@ -228,19 +231,20 @@ docker run -d --name lanprint-bridge \
 或使用 Compose：
 
 ```bash
-cd deploy
+git clone https://github.com/Kaiyuan/lanprint-bridge.git
+cd lanprint-bridge/deploy
 export LANPRINT_BRIDGE_AUTH_CODE='change-me'
 docker compose up -d
 ```
 
-生产环境请使用 `deploy/docker-compose.caddy.yml` 或 Nginx/Traefik 提供 HTTPS，并转发 WebSocket 升级。
+生产环境请使用 `lanprint-bridge/deploy/docker-compose.caddy.yml` 或 Nginx/Traefik 提供 HTTPS，并转发 WebSocket 升级。
 
-> 桥接服务端使用独立版本号（`crates/bridge/Cargo.toml`），`--version`、`/health` 以及云端握手都会返回该版本。Docker 镜像以服务端版本号和 `latest` 打 tag。推送 `main` 时若该版本尚未发布，会自动构建并推送镜像；发布 Tag 时使用同一检查，版本已存在则跳过构建。需要发布新镜像时提升该版本号即可。
+> 桥接服务端使用独立版本号（lanprint-bridge 仓库的 `Cargo.toml`），`--version`、`/health` 以及云端握手都会返回该版本。Docker 镜像以服务端版本号和 `latest` 打 tag，推送该仓库的 `main` 时若版本尚未发布会自动构建并推送；版本已存在则跳过构建。需要发布新镜像时提升该版本号即可。
 
 ### Linux / macOS 一键安装
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Kaiyuan/lanPrint/main/scripts/install-bridge.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Kaiyuan/lanprint-bridge/main/scripts/install-bridge.sh | sudo bash
 ```
 
 脚本会生成服务器授权码，安装 systemd 服务（Linux）或 launchd 守护进程（macOS），配置文件位于 `/etc/lanprint-bridge/bridge.env`（Linux）。
@@ -291,21 +295,14 @@ Slint 采用 GPL-3.0 / Royalty-free 2.0 多许可协议。本项目以 Slint Roy
 
 ## 🚢 发布流程
 
-推送 `main` 会触发 `.github/workflows/ci.yml`。测试与 Docker 冒烟测试通过后，若 `crates/bridge/Cargo.toml` 中的桥接服务端版本尚未发布到 Docker Hub，会自动构建并推送 `kaiyuan/lanprint-bridge` 多架构镜像，同时打上版本号与 `latest` 标签。
+推送 `main` 会触发本仓库的 `.github/workflows/ci.yml`，在 Linux / Windows / macOS 上执行格式检查、测试、Clippy 和桌面端发布构建。
 
 推送 `v*` 标签会触发 `.github/workflows/release.yml`：
 
 - 编译 Windows x86_64 / i686、Windows 7、macOS Intel / Apple Silicon、Linux x86_64 / aarch64；
 - 生成 Windows zip 与 Inno Setup 安装包、macOS `.app`、Linux tar.gz；
-- 编译桥接服务端并上传；
-- 若该服务端版本尚未发布，则构建并推送同一个镜像；
 - 创建 GitHub Release，并附上所有编译成功的产物（某个平台失败时其余产物仍会发布）。
 
-需要在仓库 Secrets 中配置：
+桥接服务端的构建、Docker 镜像发布和服务端二进制产物由 [lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) 仓库自己的 CI/Release 流程负责，需要在该仓库配置 `DOCKERHUB_USERNAME` 与 `DOCKERHUB_TOKEN`。
 
-| Secret | 说明 |
-| --- | --- |
-| `DOCKERHUB_USERNAME` | Docker Hub 用户名 |
-| `DOCKERHUB_TOKEN` | Docker Hub Access Token |
-
-GitHub Pages 由 `.github/workflows/pages.yml` 在 `docs/` 变更时自动部署。
+GitHub Pages 由 `.github/workflows/pages.yml` 在 `docs/` 变更时自动部署，文档站仍由本仓库维护。

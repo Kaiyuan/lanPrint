@@ -17,7 +17,7 @@ $version = if ($versionLine) { $versionLine.Matches[0].Groups[1].Value } else { 
 $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root "target" }
 
 Write-Host "==> Building lanPrint $version (release)"
-cargo build --release --locked -p lanprint-desktop -p lanprint-bridge
+cargo build --release --locked -p lanprint-desktop
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
 
 $out = Join-Path $root "dist"
@@ -30,8 +30,6 @@ Copy-Item -Path README.md,README_EN.md,LICENSE -Destination $dir -Force
 $zip = Join-Path $out "lanPrint_${version}_Windows_x86_64.zip"
 if (Test-Path $zip) { Remove-Item $zip -Force }
 Compress-Archive -Path "$dir\*" -DestinationPath $zip
-
-Copy-Item "$targetDir\release\lanprint-bridge.exe" "$out\lanprint-bridge_${version}_Windows_x86_64.exe" -Force
 
 $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
 if (Test-Path $iscc) {
@@ -49,5 +47,4 @@ Write-Host "Build complete:"
 Get-ChildItem $out -File | ForEach-Object { Write-Host ("  " + $_.Name) }
 Write-Host ""
 Write-Host "Desktop binary: $targetDir\release\lanPrint.exe"
-Write-Host "Bridge binary:  $targetDir\release\lanprint-bridge.exe"
 exit 0

@@ -22,7 +22,7 @@ VERSION="${VERSION:-0.0.0}"
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 
 echo "==> Building lanPrint $VERSION (release)"
-cargo build --release --locked -p lanprint-desktop -p lanprint-bridge
+cargo build --release --locked -p lanprint-desktop
 
 OS="$(uname -s)"
 ARCH="$(uname -m)"
@@ -70,12 +70,8 @@ else
   tar -C dist -czf "dist/lanPrint_${VERSION}_Linux_${ARCH}.tar.gz" "$(basename "$OUT")"
 fi
 
-cp "$TARGET_DIR/release/lanprint-bridge" "dist/lanprint-bridge_${VERSION}_$( [[ "$OS" == Darwin ]] && echo Darwin || echo Linux )_${ARCH}"
-chmod +x "dist/lanprint-bridge_"*
-
 echo
 echo "Build complete:"
 find dist -maxdepth 1 -type f -printf '  %f\n' 2>/dev/null || ls -1 dist
 echo
 echo "Desktop binary: $TARGET_DIR/release/lanPrint"
-echo "Bridge binary:  $TARGET_DIR/release/lanprint-bridge"

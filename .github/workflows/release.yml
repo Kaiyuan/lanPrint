@@ -7,7 +7,6 @@ on:
 
 permissions:
   contents: write
-  packages: write
 
 env:
   CARGO_TERM_COLOR: always
@@ -171,114 +170,9 @@ jobs:
           path: "*Windows7*.zip"
           if-no-files-found: ignore
 
-  bridge:
-    name: Bridge ${{ matrix.name }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            target: x86_64-unknown-linux-gnu
-            name: Linux_x86_64
-            kind: unix
-          - os: ubuntu-24.04-arm
-            target: aarch64-unknown-linux-gnu
-            name: Linux_aarch64
-            kind: unix
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-            name: Darwin_x86_64
-            kind: unix
-          - os: macos-15
-            target: aarch64-apple-darwin
-            name: Darwin_aarch64
-            kind: unix
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            name: Windows_x86_64
-            kind: windows
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: bridge-${{ matrix.target }}
-      - run: cargo build --release --locked -p lanprint-bridge --target ${{ matrix.target }}
-      - name: Package (Unix)
-        if: matrix.kind == 'unix'
-        run: |
-          ver="${GITHUB_REF_NAME#v}"
-          dir="package/lanprint-bridge_${ver}_${{ matrix.name }}"
-          mkdir -p "$dir"
-          cp "target/${{ matrix.target }}/release/lanprint-bridge" "$dir/"
-          cp README.md LICENSE "$dir/"
-          tar -C package -czf "lanprint-bridge_${ver}_${{ matrix.name }}.tar.gz" "lanprint-bridge_${ver}_${{ matrix.name }}"
-      - name: Package (Windows)
-        if: matrix.kind == 'windows'
-        shell: pwsh
-        run: |
-          $ver = "${{ github.ref_name }}".TrimStart("v")
-          $dir = "package/lanprint-bridge_${ver}_${{ matrix.name }}"
-          New-Item -ItemType Directory -Force -Path $dir | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/lanprint-bridge.exe" "$dir/"
-          Copy-Item README.md,LICENSE "$dir/"
-          Compress-Archive -Path "$dir/*" -DestinationPath "lanprint-bridge_${ver}_${{ matrix.name }}.zip"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bridge-${{ matrix.name }}
-          path: |
-            *.zip
-            *.tar.gz
-          if-no-files-found: error
-
-  bridge-version:
-    name: Bridge server version
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      publish: ${{ steps.version.outputs.publish }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Check whether the bridge version is already published
-        id: version
-        uses: ./.github/actions/bridge-version
-
-  docker:
-    name: Docker image
-    needs: bridge-version
-    if: needs.bridge-version.outputs.publish == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - uses: docker/metadata-action@v5
-        id: meta
-        with:
-          images: kaiyuan/lanprint-bridge
-          tags: |
-            type=raw,value=${{ needs.bridge-version.outputs.version }}
-            type=raw,value=latest
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          platforms: linux/amd64,linux/arm64
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
   release:
     name: Publish GitHub release
-    needs: [desktop, windows7, bridge]
+    needs: [desktop, windows7]
     if: always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
@@ -320,7 +214,9 @@ jobs:
             are missing from the file list; the workflow run has the details.
 
             See the [documentation](https://kaiyuan.github.io/lanPrint/) for
-            setup instructions and the bridge server deployment guide.
+            setup instructions. The cloud bridge server lives in
+            [lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) and
+            is released from that repository.
           draft: false
           prerelease: false
 

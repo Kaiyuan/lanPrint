@@ -16,8 +16,12 @@
 
 ## 不要修改
 
-- `crates/bridge/Cargo.toml`：桥接服务版本独立维护（当前 `2.0.1`）。改动它意味着要重新构建并推送 Docker 镜像，与桌面端发版无关。
 - `docs/`、`locales/`、`README*.md`：不包含软件版本号。
+- 桥接服务端版本：位于独立仓库 [Kaiyuan/lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) 的 `Cargo.toml`，与桌面端发版无关；修改它会触发 Docker 镜像重建。
+
+## 桥接服务端版本
+
+桥接服务端独立发版：在 lanprint-bridge 仓库修改 `Cargo.toml` 的 `version`，推送 `main` 或打 `v*` 标签后由该仓库的 CI 构建二进制与 Docker 镜像（版本已存在于 Docker Hub 时跳过镜像构建）。
 
 ## 发版步骤
 

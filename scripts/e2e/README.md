@@ -1,7 +1,10 @@
 # End-to-end smoke tests
 
 These scripts exercise the bridge WebSocket relay and the desktop cloud path.
-They expect a bridge running on `127.0.0.1`:
+They expect a bridge running on `127.0.0.1`; build it from the separate
+[lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) repository
+(`cargo build --release` there) and put `lanprint-bridge` on `PATH`, or replace
+the command below with the path to the built binary.
 
 ```bash
 # relay only

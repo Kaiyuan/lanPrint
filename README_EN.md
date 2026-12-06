@@ -52,17 +52,21 @@ Supported systems: **Windows 7+, macOS 10.15+, Ubuntu / Debian / UOS / Deepin**.
 ## Repository layout
 
 ```text
-Cargo.toml                 Rust workspace
-crates/core/               Shared models, config, Argon2 auth, tokens, mDNS, protocol
-crates/desktop/            Slint desktop app (host + client + CUPS backend)
-  ui/app.slint             Main window and tray
-crates/bridge/             Cloud relay server
-locales/                   Nine UI translation files
-docs/                      Multilingual GitHub Pages site
-deploy/                    Docker Compose / Caddy examples
-packaging/                 Linux desktop entry, systemd unit, installer
-scripts/                   One-line installers
-.github/workflows/         Release (multi-platform + Docker) and Pages
+lanprint/                   Desktop repository (this repository)
+  Cargo.toml               Rust workspace (core + desktop)
+  crates/core/             Shared models, config, Argon2 auth, tokens, mDNS, protocol
+  crates/desktop/          Slint desktop app (host + client + CUPS backend)
+  locales/                 Nine UI translation files
+  docs/                    Multilingual GitHub Pages site
+  packaging/               Linux desktop entry, systemd unit, Windows installer
+  scripts/                 Desktop build and install scripts
+
+lanprint-bridge/           Cloud relay repository (separate)
+  Cargo.toml
+  src/                     Relay server, WebSocket hub, share-code store
+  deploy/                  Docker Compose / Caddy examples
+  scripts/install-bridge.sh One-line server installer
+  Dockerfile               Docker image
 ```
 
 ## Install
@@ -147,8 +151,8 @@ bash scripts/build.sh
 powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1
 ```
 
-The script builds the desktop app and the bridge server, and writes binaries,
-archives (and the Windows installer when Inno Setup is available) to `dist/`.
+The script builds the desktop app and writes binaries, archives (and the
+Windows installer when Inno Setup is available) to `dist/`.
 The first build downloads dependencies; on Linux install the packages listed
 below first.
 
@@ -163,10 +167,12 @@ Requirements:
 
 ```bash
 cargo build --release -p lanprint-desktop
-cargo build --release -p lanprint-bridge
 cargo run -p lanprint-desktop
-cargo run -p lanprint-bridge -- --help
 ```
+
+The cloud bridge server lives in the separate
+[Kaiyuan/lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) repository;
+run `cargo build --release` at its root to build it.
 
 Headless helpers (also used by installers and services):
 
@@ -203,6 +209,10 @@ On Windows 7 it falls back to the inbox `Generic / Text Only` driver. If the sam
 
 ## Deploy the bridge
 
+The bridge server is the separate
+[Kaiyuan/lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) repository.
+Its Docker configuration, Compose examples and one-line installer live there.
+
 ### Docker
 
 The bridge listens on port **52334** by default.
@@ -220,19 +230,20 @@ docker run -d --name lanprint-bridge \
 Or use Compose:
 
 ```bash
-cd deploy
+git clone https://github.com/Kaiyuan/lanprint-bridge.git
+cd lanprint-bridge/deploy
 export LANPRINT_BRIDGE_AUTH_CODE='change-me'
 docker compose up -d
 ```
 
-For production use `deploy/docker-compose.caddy.yml` or Nginx/Traefik with HTTPS and WebSocket upgrades.
+For production use `lanprint-bridge/deploy/docker-compose.caddy.yml` or Nginx/Traefik with HTTPS and WebSocket upgrades.
 
-> The bridge server has its own version (`crates/bridge/Cargo.toml`), reported by `--version`, `/health` and the cloud handshake. Docker images are tagged with that version and `latest`. Pushing to `main` builds and publishes the image automatically when that version is new; a release tag does the same and skips the build when the version is already on Docker Hub. Bump the version to ship a new image.
+> The bridge server has its own version (the `Cargo.toml` of the lanprint-bridge repository), reported by `--version`, `/health` and the cloud handshake. Docker images are tagged with that version and `latest`. Pushing to that repository's `main` builds and publishes the image automatically when the version is new; the build is skipped when the version already exists. Bump the version to ship a new image.
 
 ### Linux / macOS one-line install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Kaiyuan/lanPrint/main/scripts/install-bridge.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Kaiyuan/lanprint-bridge/main/scripts/install-bridge.sh | sudo bash
 ```
 
 The script generates a server code, installs a systemd unit (Linux) or launchd daemon (macOS), and starts the service. Configuration lives in `/etc/lanprint-bridge/bridge.env` on Linux.
@@ -283,21 +294,16 @@ Slint is tri-licensed under GPL-3.0, Royalty-free 2.0 and Software 3.0. This pro
 
 ## Release pipeline
 
-Pushing to `main` runs `.github/workflows/ci.yml`. When the bridge version in `crates/bridge/Cargo.toml` is not on Docker Hub yet, the multi-arch `kaiyuan/lanprint-bridge` image is built and pushed with the version tag and `latest` once the tests and the Docker smoke test pass.
+Pushing to `main` runs this repository's `.github/workflows/ci.yml`, which checks formatting, runs tests and Clippy, and builds the desktop release on Linux, Windows and macOS.
 
 Pushing a `v*` tag runs `.github/workflows/release.yml`:
 
 - builds Windows x86_64 / i686, Windows 7, macOS Intel / Apple Silicon and Linux x86_64 / aarch64;
 - creates Windows zip + Inno Setup installer, macOS `.app`, Linux tar.gz;
-- builds the bridge server;
-- builds and pushes the same image unless that server version is already published;
 - publishes a GitHub release with every artifact that built successfully, even when another platform failed.
 
-Repository secrets:
+The bridge server, its Docker image and its binaries are built and released by the
+[lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) repository's own CI and
+release workflows. Configure `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` there.
 
-| Secret | Purpose |
-| --- | --- |
-| `DOCKERHUB_USERNAME` | Docker Hub account |
-| `DOCKERHUB_TOKEN` | Docker Hub access token |
-
-GitHub Pages is deployed from `docs/` by `.github/workflows/pages.yml`.
+GitHub Pages is deployed from `docs/` by `.github/workflows/pages.yml` and stays in this repository.

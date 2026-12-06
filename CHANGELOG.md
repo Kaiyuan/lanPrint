@@ -11,6 +11,10 @@
 - 移除 `LANPRINT_ALLOW_DIRECT=1` 明文直连路径；云端连接始终通过桥接服务器并端到端加密。
 - 升级说明：主机需要在 **设置 → 常规** 中重新输入一次当前授权码以生成密钥；升级前添加的云端设备需要重新添加。局域网直连行为不变。
 
+**仓库拆分**
+- 云端桥接服务端拆分为独立仓库 [Kaiyuan/lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge)，Dockerfile、Docker Compose/Caddy 示例、服务端一键安装脚本和 Docker 发布流程一并迁移。
+- 桌面客户端与 GitHub Pages 文档站保留在 [Kaiyuan/lanPrint](https://github.com/Kaiyuan/lanPrint)；桌面端只需构建 `lanprint-desktop`。
+
 ### English
 
 **End-to-end encrypted cloud relay**
@@ -19,6 +23,10 @@
 - Added replay protection: the host rejects repeated request ids within a bounded window, and chunk order, length and final markers are authenticated, so tampering fails decryption.
 - Removed the `LANPRINT_ALLOW_DIRECT=1` plaintext direct-connect path. Cloud connections always use the bridge with end-to-end encryption.
 - Upgrading: re-enter the current host access code once under **Settings → General** to create the key; cloud devices added before the upgrade must be added again. LAN connections are unchanged.
+
+**Repository split**
+- The cloud bridge server is now the separate [Kaiyuan/lanprint-bridge](https://github.com/Kaiyuan/lanprint-bridge) repository. The Dockerfile, Docker Compose/Caddy examples, one-line server installer and Docker publishing workflow moved there.
+- The desktop client and the GitHub Pages site stay in [Kaiyuan/lanPrint](https://github.com/Kaiyuan/lanPrint); the desktop repository now only builds `lanprint-desktop`.
 
 ## 2.0.2 — 2026-11-20
 

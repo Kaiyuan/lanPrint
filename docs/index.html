@@ -118,10 +118,11 @@
             <p style="color:var(--muted);font-size:14px;" data-i18n="cloud_desc">The bridge is a small Rust service. Run it with Docker or a one-line script on Linux and macOS, put it behind HTTPS, and keep full control of the metadata. Printer data and access codes stay end-to-end between your machines.</p>
             <div class="actions" style="justify-content:flex-start;margin-top:20px;">
               <a class="btn primary" href="bridge.html" data-i18n="server_guide">Server deployment guide</a>
+              <a class="btn" href="https://github.com/Kaiyuan/lanprint-bridge" target="_blank" rel="noopener" data-i18n="nav_github">GitHub</a>
             </div>
           </div>
           <pre><span class="c"># one-line bridge install (Linux)</span>
-curl -fsSL https://raw.githubusercontent.com/Kaiyuan/lanPrint/main/scripts/install-bridge.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/Kaiyuan/lanprint-bridge/main/scripts/install-bridge.sh | sudo bash
 
 <span class="c"># or Docker</span>
 docker run -d --name lanprint-bridge -p 52334:52334 \
