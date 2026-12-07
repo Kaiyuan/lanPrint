@@ -23,6 +23,8 @@
   "device_offline": "オフライン",
   "device_cloud": "クラウド",
   "device_lan": "LAN",
+  "connection_p2p": "P2P",
+  "connection_relay": "中継",
   "shared_printers": "共有プリンター",
   "no_printers": "このホストには共有プリンターがありません。",
   "printer_online": "オンライン",

@@ -23,6 +23,8 @@
   "device_offline": "오프라인",
   "device_cloud": "클라우드",
   "device_lan": "LAN",
+  "connection_p2p": "P2P",
+  "connection_relay": "중계",
   "shared_printers": "공유 프린터",
   "no_printers": "이 호스트에는 공유 프린터가 없습니다.",
   "printer_online": "온라인",

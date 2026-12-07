@@ -23,6 +23,8 @@
   "device_offline": "Sin conexión",
   "device_cloud": "Nube",
   "device_lan": "LAN",
+  "connection_p2p": "P2P",
+  "connection_relay": "Retransmisión",
   "shared_printers": "Impresoras compartidas",
   "no_printers": "Este equipo no comparte impresoras.",
   "printer_online": "En línea",

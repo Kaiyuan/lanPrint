@@ -23,6 +23,8 @@
   "device_offline": "離線",
   "device_cloud": "雲端共用",
   "device_lan": "區域網路",
+  "connection_p2p": "P2P",
+  "connection_relay": "中繼",
   "shared_printers": "共用印表機",
   "no_printers": "此主機沒有共用印表機。",
   "printer_online": "線上",

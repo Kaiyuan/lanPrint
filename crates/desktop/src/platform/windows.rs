@@ -548,6 +548,17 @@ fn apply_in_process(job: &PrinterJob) -> PrinterJobResult {
 }
 
 fn run_job(job: &PrinterJob) -> Result<String> {
+    // When the host runs Windows and the same driver is installed locally, a
+    // native TCP queue reproduces the host's driver and printing preferences
+    // exactly. The IPP class driver remains the fallback when that driver is
+    // unavailable, since it can only expose injected paper/tray/duplex data.
+    if !job.driver.is_empty() && driver_installed(&job.driver) {
+        debug!(
+            "installing {} with the host driver {}",
+            job.local_name, job.driver
+        );
+        return install_with_tcp(job).map(|driver| format!("TCP/{driver}"));
+    }
     let method = match install_with_ipp(job) {
         Ok(method) => method,
         Err(err) if job.upgrade => return Err(err),
@@ -842,19 +853,42 @@ pub fn install_remote_printer(
     }))
 }
 
+/// Whether a printer driver with this exact name is installed locally.
+fn driver_installed(name: &str) -> bool {
+    let script = format!(
+        "$ErrorActionPreference = 'SilentlyContinue'; if (Get-PrinterDriver -Name '{}') {{ 'yes' }} else {{ 'no' }}",
+        ps_quote(name)
+    );
+    powershell(&script)
+        .map(|output| output.contains("yes"))
+        .unwrap_or(false)
+}
+
+/// Drivers that only render to PDF/plain text and carry no host-specific
+/// preferences. Queues using them can be replaced by the IPP class driver.
+fn is_generic_driver(driver: &str) -> bool {
+    let driver = driver.trim();
+    driver.is_empty()
+        || driver.eq_ignore_ascii_case("Microsoft Print To PDF")
+        || driver.eq_ignore_ascii_case("Microsoft IPP Class Driver")
+        || driver.eq_ignore_ascii_case("Generic / Text Only")
+}
+
 /// Whether the queue still uses an older TCP port instead of the native IPP
 /// stack, or has not had the host's current features injected yet. IPP queues
 /// are exposed through a WSD port by the IPP class driver.
 pub fn queue_needs_upgrade(local_name: &str, capabilities: &PrinterCapabilities) -> bool {
     let script = format!(
-        "$p = Get-Printer -Name '{}' -ErrorAction SilentlyContinue; if ($p -and $p.PortName -notlike 'WSD-*') {{ 'yes' }} else {{ 'no' }}",
+        "$p = Get-Printer -Name '{}' -ErrorAction SilentlyContinue; if ($p) {{ $p.PortName + '|' + $p.DriverName }}",
         ps_quote(local_name)
     );
-    let is_tcp = powershell(&script)
-        .map(|output| output.contains("yes"))
-        .unwrap_or(false);
-    if is_tcp {
-        return true;
+    let info = powershell(&script).unwrap_or_default();
+    let (port, driver) = info.trim().split_once('|').unwrap_or(("", ""));
+    if !port.starts_with("WSD-") {
+        // A queue that already uses the host's real driver mirrors the host
+        // preferences and must be kept. Only generic queues are moved to the
+        // local IPP endpoint.
+        return is_generic_driver(driver);
     }
     if !super::windows_caps::can_inject(local_name) {
         // A queue without generated class-driver files (a different driver, or

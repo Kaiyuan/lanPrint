@@ -1443,6 +1443,10 @@ fn upgraded_queues() -> &'static std::sync::Mutex<std::collections::HashSet<u32>
 }
 
 fn unique_local_name(cfg: &AppConfig, device: &str, display: &str, id: u32) -> String {
+    /// Longest queue name we allow. CUPS rejects names longer than 127 bytes
+    /// and Windows allows 220 characters, so 120 keeps both happy while still
+    /// leaving room for a numeric suffix.
+    const MAX_LEN: usize = 120;
     let clean_part = |value: &str| -> String {
         let clean: String = value
             .chars()
@@ -1464,14 +1468,18 @@ fn unique_local_name(cfg: &AppConfig, device: &str, display: &str, id: u32) -> S
         (true, false) => display,
         (true, true) => format!("lanPrint-{id}"),
     };
+    // Truncate instead of dropping the device-printer prefix: users rely on
+    // the queue being recognisable as 设备名-打印机名.
+    let base = base.chars().take(MAX_LEN).collect::<String>();
+    let base = base.trim_end_matches('-').to_string();
     let mut name = base.clone();
     let mut n = 1;
     while cfg.client_printers.iter().any(|p| p.local_name == name) {
         n += 1;
-        name = format!("{base}-{n}");
-    }
-    if name.len() > 60 {
-        name = format!("lanPrint-{id}");
+        let suffix = format!("-{n}");
+        let keep = MAX_LEN.saturating_sub(suffix.chars().count());
+        let trimmed = base.chars().take(keep).collect::<String>();
+        name = format!("{}{suffix}", trimmed.trim_end_matches('-'));
     }
     name
 }
@@ -1503,6 +1511,15 @@ mod naming_tests {
         let cfg = AppConfig::default();
         assert_eq!(unique_local_name(&cfg, "", "", 7), "lanPrint-7");
         assert_eq!(unique_local_name(&cfg, "Design-PC", "", 7), "Design-PC");
+    }
+
+    #[test]
+    fn long_names_keep_the_device_prefix() {
+        let cfg = AppConfig::default();
+        let display = "KONICA MINOLTA bizhub C266 with a very long descriptive suffix";
+        let name = unique_local_name(&cfg, "KYNAS", display, 1);
+        assert!(name.starts_with("KYNAS-KONICA-MINOLTA"));
+        assert!(name.chars().count() <= 120);
     }
 
     #[test]

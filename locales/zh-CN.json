@@ -23,6 +23,8 @@
   "device_offline": "脱机",
   "device_cloud": "云共享",
   "device_lan": "局域网",
+  "connection_p2p": "P2P",
+  "connection_relay": "中转",
   "shared_printers": "共享打印机",
   "no_printers": "该主机没有共享打印机。",
   "printer_online": "在线",

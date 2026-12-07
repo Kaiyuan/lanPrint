@@ -23,6 +23,8 @@
   "device_offline": "Offline",
   "device_cloud": "Cloud",
   "device_lan": "LAN",
+  "connection_p2p": "P2P",
+  "connection_relay": "Relay",
   "shared_printers": "Freigegebene Drucker",
   "no_printers": "Dieser Host hat keine freigegebenen Drucker.",
   "printer_online": "Online",

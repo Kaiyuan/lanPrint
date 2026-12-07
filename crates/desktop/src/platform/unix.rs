@@ -376,8 +376,8 @@ fn run_privileged(program: &str, args: &[String]) -> Result<std::process::Output
 
 pub fn install_remote_printer(
     local_name: &str,
-    display_name: &str,
-    driver: &str,
+    _display_name: &str,
+    _driver: &str,
     id: u32,
     _tcp_port: u16,
     uri: &str,
@@ -395,8 +395,9 @@ pub fn install_remote_printer(
             ipp_uri,
             "-m".into(),
             "everywhere".into(),
+            // Show the same 设备名-打印机名 name that lanPrint and Windows use.
             "-D".into(),
-            display_name.into(),
+            local_name.into(),
             "-L".into(),
             "lanPrint".into(),
         ];
@@ -436,14 +437,10 @@ pub fn install_remote_printer(
         "-m".into(),
         "raw".into(),
         "-D".into(),
-        display_name.into(),
+        local_name.into(),
         "-L".into(),
         "lanPrint".into(),
     ];
-    if !driver.is_empty() {
-        args.push("-D".into());
-        args.push(format!("{display_name} ({driver})"));
-    }
     let output = run_privileged("lpadmin", &args)?;
     if !output.status.success() {
         return Err(AppError::Platform(
@@ -544,6 +541,8 @@ pub fn upgrade_ipp_queue(local_name: &str, id: u32) -> Result<()> {
         ipp_uri,
         "-m".into(),
         "everywhere".into(),
+        "-D".into(),
+        local_name.into(),
     ];
     let output = run_privileged("lpadmin", &args)?;
     if !output.status.success() {

@@ -1626,6 +1626,8 @@ fn apply_language(window: &MainWindow, language: Language) {
         set_cloud_hint = "cloud_hint",
         set_e2e_required = "e2e_required",
         set_e2e_key_invalid = "e2e_key_invalid",
+        set_connection_p2p = "connection_p2p",
+        set_connection_relay = "connection_relay",
         set_about = "about",
         set_activity = "activity",
         set_activity_desc = "activity_desc",

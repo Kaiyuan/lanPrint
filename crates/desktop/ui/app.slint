@@ -144,6 +144,8 @@ export global L {
     in-out property <string> device-offline: "Offline";
     in-out property <string> device-cloud: "Cloud";
     in-out property <string> device-lan: "LAN";
+    in-out property <string> connection-p2p: "P2P";
+    in-out property <string> connection-relay: "Relay";
     in-out property <string> shared-printers: "Shared printers";
     in-out property <string> no-printers: "This host has no shared printers.";
     in-out property <string> printer-online: "Online";
@@ -1158,6 +1160,7 @@ export component MainWindow inherits Window {
                             }
                             Rectangle { horizontal-stretch: 1; }
                             if row.cloud : Badge { text: L.device-cloud; }
+                            Badge { text: row.cloud ? L.connection-relay : L.connection-p2p; }
                             Badge { text: row.printer-count + " " + L.shared-printers; }
                             StatusDot { online: row.online; }
                             ButtonIcon {

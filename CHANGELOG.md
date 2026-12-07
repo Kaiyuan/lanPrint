@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.0.4 — 2026-12-07
+
+### 中文
+
+**连接方式、驱动首选项与队列命名**
+- 设备列表显示当前连接方式：局域网直连标记为 **P2P**，云端连接标记为 **中转**。
+- Windows 客户端添加打印机时，如果主机打印机驱动已安装在本机，优先用该驱动创建 TCP 队列，系统“打印首选项”与主机驱动完全一致；驱动不存在时仍使用 IPP Class Driver 和主机纸张/纸盒/双面能力注入。
+- 已有主机驱动的队列不再被启动时的自动升级改成 IPP 队列，避免首选项被裁剪。
+- 本地队列名继续使用 **设备名-打印机名**：超长名称改为截断而不是回退成 `lanPrint-编号`；macOS/Linux 的 CUPS 队列描述也使用同一名称。
+
+### English
+
+**Connection mode, driver preferences and queue naming**
+- The device list now shows the transport: direct LAN connections are marked **P2P**, cloud connections are marked **Relay**.
+- On Windows, adding a printer uses the host's printer driver over a TCP queue when that driver is installed locally, so the system printing preferences match the host driver exactly. Without the driver, lanPrint keeps using the IPP class driver with injected media, tray and duplex capabilities.
+- Queues that already use a host driver are no longer converted to IPP queues by the startup upgrade, so their preferences are preserved.
+- Local queue names keep the **device-printer** pattern: very long names are truncated instead of falling back to `lanPrint-<id>`, and CUPS queue descriptions on macOS/Linux use the same name.
+
 ## 2.0.3 — 2026-12-06
 
 ### 中文

@@ -23,6 +23,8 @@
   "device_offline": "Hors ligne",
   "device_cloud": "Cloud",
   "device_lan": "Réseau local",
+  "connection_p2p": "P2P",
+  "connection_relay": "Relais",
   "shared_printers": "Imprimantes partagées",
   "no_printers": "Cet hôte ne partage aucune imprimante.",
   "printer_online": "En ligne",
